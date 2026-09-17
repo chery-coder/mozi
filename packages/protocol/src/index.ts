@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 统一通道语义（详细设计 §10.3 / §14.3）。
  *
  * 设计原则（§14 原则 3）：**移动端协议 = 桌面 IPC 协议**，零分叉。
@@ -383,6 +383,13 @@ export interface SkillSummary {
 export type MaybePromise<T> = T | Promise<T>;
 
 /** invoke：请求 / 应答式通道。 */
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+  overrides?: Partial<SessionConfig>;
+  createdAt: string;
+}
+
 export interface InvokeChannels {
   'session:create': (req: SessionCreateRequest) => SessionSummary;
   'session:resume': (req: { sessionId: string }) => SessionSummary | null;
@@ -423,6 +430,16 @@ export interface InvokeChannels {
     error?: string;
   };
   'browser:detach': (req: { sessionId: string }) => { ok: boolean };
+  /**
+   * 分享导出：把会话对话稿（独立 HTML）经原生保存框写到本地文件。
+   * 主进程用 electron.dialog + node fs 注入；用户取消 → { ok: true, canceled: true }。
+   */
+  'session:export': (req: { title: string; defaultFilename: string; html: string }) => {
+    ok: boolean;
+    path?: string;
+    canceled?: boolean;
+    error?: string;
+  };
   /** 读取本地图片为 base64（会话内截图卡片放大查看；主进程做扩展名/大小白名单校验）。 */
   'image:read': (req: { path: string }) => {
     ok: boolean;
@@ -443,6 +460,11 @@ export interface InvokeChannels {
   };
   'schedule:delete': (req: { id: string }) => { ok: boolean; error?: string };
   'schedule:runNow': (req: { id: string }) => { ok: boolean; error?: string };
+  // 排队队列（Prompt Queue）
+  'queue:list': (req: { sessionId: string }) => QueuedPrompt[];
+  'queue:update': (req: { sessionId: string; queueId: string; text: string }) => QueuedPrompt[];
+  'queue:remove': (req: { sessionId: string; queueId: string }) => QueuedPrompt[];
+  'queue:reorder': (req: { sessionId: string; queueIds: string[] }) => QueuedPrompt[];
 }
 
 export type InvokeChannel = keyof InvokeChannels;
@@ -452,6 +474,7 @@ export type InvokeChannel = keyof InvokeChannels;
 export type SendChannelMap = {
   'engine:event': { sessionId: string; event: AgentEvent };
   'session:status': { sessionId: string; state: SessionState; usage?: TokenUsage };
+  'session:queue': { sessionId: string; items: QueuedPrompt[] };
   'updater:status': {
     state: 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error';
     version?: string;
@@ -497,6 +520,7 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'browser:saveAnnotated',
   'browser:attach',
   'browser:detach',
+  'session:export',
   'image:read',
   'workspace:pick',
   'workspace:listEntries',
@@ -506,11 +530,16 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'schedule:toggle',
   'schedule:delete',
   'schedule:runNow',
+  'queue:list',
+  'queue:update',
+  'queue:remove',
+  'queue:reorder',
 ];
 
 export const SEND_CHANNELS: SendChannel[] = [
   'engine:event',
   'session:status',
+  'session:queue',
   'updater:status',
   'updater:download-progress',
   'schedule:changed',

@@ -19,6 +19,7 @@ import type { McpServerEntry } from '@mozi/mcp-client';
 import type {
   ApprovalTicketView,
   DashboardStats,
+  QueuedPrompt,
   RunStartResponse,
   SessionState,
   SessionSummary,
@@ -62,6 +63,8 @@ interface PoolEntry {
   state: SessionState;
   /** 进行中的轮次中止控制器（abort 用）。 */
   running: boolean;
+  /** 排队中的消息队列。 */
+  promptQueue: QueuedPrompt[];
   /** 窗口已关闭后是否继续后台运行（§10.4 默认开）。 */
   background: boolean;
   /** 打开该会话的窗口 id 集合（多窗口聚焦判定）。 */
@@ -358,7 +361,7 @@ export class AgentService {
     return { ok: true, entries: entries.slice(0, 500), workspaceRoot: root };
   }
 
-  /** 启动一轮任务（§10.3 run:start）：立即返回 runId，事件后台推送。 */
+  /** 启动一轮任务（§10.3 run:start）：若运行中则进入排队队列，否则立即推进。 */
   start(req: {
     sessionId: string;
     text: string;
@@ -373,11 +376,16 @@ export class AgentService {
       };
     }
     if (entry.running) {
-      return {
-        runId: '',
-        accepted: false,
-        error: { code: 'ERR_SESSION_BUSY', message: 'session is busy' },
+      const qId = `q-${Date.now().toString(36)}-${++this.runSeq}`;
+      const item: QueuedPrompt = {
+        id: qId,
+        text: req.text,
+        overrides: req.overrides,
+        createdAt: new Date().toISOString(),
       };
+      entry.promptQueue.push(item);
+      this.emitQueue(req.sessionId);
+      return { runId: qId, accepted: true };
     }
     const runId = `run-${Date.now().toString(36)}-${++this.runSeq}`;
     entry.running = true;
@@ -440,7 +448,71 @@ export class AgentService {
       if (entry.state === 'running' || entry.state === 'pending_approval') {
         this.setState(entry, 'idle');
       }
+      this.checkAndDispatchNext(entry);
     }
+  }
+
+  private checkAndDispatchNext(entry: PoolEntry): void {
+    if (entry.running || entry.promptQueue.length === 0) return;
+    const nextItem = entry.promptQueue.shift();
+    if (!nextItem) return;
+    this.emitQueue(entry.sessionId);
+
+    entry.running = true;
+    this.setState(entry, 'running');
+    const input: RunInput = { sessionId: entry.sessionId, text: nextItem.text };
+    if (nextItem.overrides) input.overrides = nextItem.overrides;
+    void this.drive(entry, input);
+  }
+
+  private emitQueue(sessionId: string): void {
+    const entry = this.pool.get(sessionId);
+    const items = entry ? [...entry.promptQueue] : [];
+    this.opts.emit({ type: 'session:queue', sessionId, items } as unknown as AgentEvent);
+  }
+
+  getQueue(sessionId: string): QueuedPrompt[] {
+    const entry = this.pool.get(sessionId);
+    return entry ? [...entry.promptQueue] : [];
+  }
+
+  updateQueueItem(sessionId: string, queueId: string, text: string): QueuedPrompt[] {
+    const entry = this.pool.get(sessionId);
+    if (!entry) return [];
+    const item = entry.promptQueue.find((q) => q.id === queueId);
+    if (item) {
+      item.text = text;
+      this.emitQueue(sessionId);
+    }
+    return [...entry.promptQueue];
+  }
+
+  removeQueueItem(sessionId: string, queueId: string): QueuedPrompt[] {
+    const entry = this.pool.get(sessionId);
+    if (!entry) return [];
+    entry.promptQueue = entry.promptQueue.filter((q) => q.id !== queueId);
+    this.emitQueue(sessionId);
+    return [...entry.promptQueue];
+  }
+
+  reorderQueue(sessionId: string, queueIds: string[]): QueuedPrompt[] {
+    const entry = this.pool.get(sessionId);
+    if (!entry) return [];
+    const byId = new Map(entry.promptQueue.map((q) => [q.id, q]));
+    const reordered: QueuedPrompt[] = [];
+    for (const id of queueIds) {
+      const item = byId.get(id);
+      if (item) {
+        reordered.push(item);
+        byId.delete(id);
+      }
+    }
+    for (const item of byId.values()) {
+      reordered.push(item);
+    }
+    entry.promptQueue = reordered;
+    this.emitQueue(sessionId);
+    return [...entry.promptQueue];
   }
 
   /**
@@ -477,6 +549,10 @@ export class AgentService {
       // 状态从 pending_approval 回落：最终态由事件流（task.completed）确认，
       // 但先解除"等待审批"锁定，UI 立即可交互。
       if (entry.state === 'pending_approval') this.setState(entry, 'running');
+    }
+    if (entry.promptQueue.length > 0) {
+      entry.promptQueue = [];
+      this.emitQueue(req.sessionId);
     }
     return { ok: true };
   }
@@ -721,6 +797,7 @@ export class AgentService {
       engine: created,
       state: 'idle',
       running: false,
+      promptQueue: [],
       background: true,
       windows: new Set(),
       pendingApprovals: [],

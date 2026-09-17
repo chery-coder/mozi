@@ -4,6 +4,7 @@ import type {
   McpAddRequest,
   McpServerInfo,
   ProviderSummary,
+  QueuedPrompt,
   ScheduleTaskInfo,
   SessionSummary,
   SkillSummary,
@@ -22,11 +23,13 @@ import { Dashboard } from './components/Dashboard.js';
 import { InputBar } from './components/InputBar.js';
 import { PluginPanel } from './components/PluginPanel.js';
 import { type PRInfo, PullRequestPanel } from './components/PullRequestPanel.js';
+import { QueuePanel } from './components/QueuePanel.js';
 import { SchedulePanel } from './components/SchedulePanel.js';
 import { SecurityPanel } from './components/SecurityPanel.js';
 import { Select, type SelectOption } from './components/Select.js';
 import { SessionView } from './components/SessionView.js';
 import { SettingsPanel } from './components/SettingsPanel.js';
+import { ShareMenu } from './components/ShareMenu.js';
 import { type NavTab, Sidebar } from './components/Sidebar.js';
 import { type SkillInfo, SkillPanel } from './components/SkillPanel.js';
 import { SubAgentPanel } from './components/SubAgentPanel.js';
@@ -284,12 +287,19 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
     const offStatus = api.on('session:status', (p) =>
       store.status((p as { sessionId: string }).sessionId, (p as { state: never }).state),
     );
+    const offQueue = api.on('session:queue', (p) =>
+      store.queue(
+        (p as { sessionId: string }).sessionId,
+        (p as { items: QueuedPrompt[] }).items,
+      ),
+    );
     // 定时任务状态变化（tick 到期 / 启停 / 删除 / 运行完成）→ 自动重取列表。
     const offSched = api.on('schedule:changed', () => void refreshSchedules());
     void refresh();
     return () => {
       offEvent();
       offStatus();
+      offQueue();
       offSched();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -382,10 +392,10 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
     // 新建任务：直接创建（不再先弹目录选择框）；
     // 项目文件夹由输入栏「+」→ 选择项目文件夹 随时补充/更换。
     const created = (await api.invoke('session:create', {})) as SessionSummary;
-    await refresh();
     store.setActive(created.id);
     setNav('chat');
     setUnsetWorkspaceIds((prev) => new Set(prev).add(created.id));
+    void refresh();
   };
 
   /** 为当前任务选择/更换项目文件夹：原生目录选择框 → session:setWorkspace。 */
@@ -402,6 +412,12 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
       if (picked.error) setAbortError(picked.error);
       return;
     }
+    // 乐观更新：立刻去除 unset 状态，避免 UI 停留在选择提示上
+    setUnsetWorkspaceIds((prev) => {
+      const next = new Set(prev);
+      next.delete(sessionId);
+      return next;
+    });
     const r = (await api.invoke('session:setWorkspace', {
       sessionId,
       workspaceRoot: picked.path,
@@ -410,12 +426,7 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
       setAbortError(r.error ?? '切换项目文件夹失败');
       return;
     }
-    setUnsetWorkspaceIds((prev) => {
-      const next = new Set(prev);
-      next.delete(sessionId);
-      return next;
-    });
-    await refresh();
+    void refresh();
   };
 
   /** 中止当前任务（§10.3 engine:abort）：中断 LLM 流 / 工具执行 / 审批等待。 */
@@ -687,7 +698,14 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
               {state.sessions.find((s) => s.id === state.activeSessionId)?.project ?? t('tab.chat')}
             </span>
             <div className="breadcrumb-actions">
-              <button className="breadcrumb-btn">{t('session.share')}</button>
+              <ShareMenu
+                api={api}
+                items={activeView?.items ?? []}
+                title={
+                  state.sessions.find((s) => s.id === state.activeSessionId)?.project ??
+                  t('tab.chat')
+                }
+              />
             </div>
           </div>
         ) : null}
@@ -962,47 +980,54 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
         </div>
 
         {nav === 'chat' && activeView ? (
-          <InputBar
-            api={api}
-            sessionId={state.activeSessionId!}
-            workspaceRoot={activeSession?.workspace}
-            workspaceLabel={activeSession?.project}
-            workspaceUnset={unsetWorkspaceIds.has(state.activeSessionId ?? '')}
-            onPickWorkspace={() => void pickWorkspaceForSession()}
-            input={input}
-            setInput={setInput}
-            send={(finalText) => void send(finalText)}
-            aborting={aborting}
-            canAbort={activeView?.state === 'running' || activeView?.state === 'pending_approval'}
-            abort={() => void abortRun()}
-            attachments={attachments}
-            removeAttachment={(contentId) =>
-              setAttachments((p) => p.filter((x) => x.contentId !== contentId))
-            }
-            abortError={abortError}
-            dismissAbortError={() => setAbortError(null)}
-            policyMode={policyMode}
-            onPolicyModeChange={(m) => {
-              setPolicyMode(m);
-              void api.invoke('config:set', { patch: { policyMode: m } });
-            }}
-            planMode={planMode}
-            onPlanModeChange={setPlanMode}
-            skills={skills}
-            selectedSkills={selectedSkills}
-            onToggleSkill={(id) =>
-              setSelectedSkills((prev) =>
-                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-              )
-            }
-            mcpServers={mcpServers}
-            selectedMcp={selectedMcp}
-            onToggleMcp={(id) =>
-              setSelectedMcp((prev) =>
-                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-              )
-            }
-          />
+          <>
+            <QueuePanel
+              api={api}
+              sessionId={state.activeSessionId!}
+              queue={activeView.queue ?? []}
+            />
+            <InputBar
+              api={api}
+              sessionId={state.activeSessionId!}
+              workspaceRoot={activeSession?.workspace}
+              workspaceLabel={activeSession?.project}
+              workspaceUnset={unsetWorkspaceIds.has(state.activeSessionId ?? '')}
+              onPickWorkspace={() => void pickWorkspaceForSession()}
+              input={input}
+              setInput={setInput}
+              send={(finalText) => void send(finalText)}
+              aborting={aborting}
+              canAbort={activeView?.state === 'running' || activeView?.state === 'pending_approval'}
+              abort={() => void abortRun()}
+              attachments={attachments}
+              removeAttachment={(contentId) =>
+                setAttachments((p) => p.filter((x) => x.contentId !== contentId))
+              }
+              abortError={abortError}
+              dismissAbortError={() => setAbortError(null)}
+              policyMode={policyMode}
+              onPolicyModeChange={(m) => {
+                setPolicyMode(m);
+                void api.invoke('config:set', { patch: { policyMode: m } });
+              }}
+              planMode={planMode}
+              onPlanModeChange={setPlanMode}
+              skills={skills}
+              selectedSkills={selectedSkills}
+              onToggleSkill={(id) =>
+                setSelectedSkills((prev) =>
+                  prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                )
+              }
+              mcpServers={mcpServers}
+              selectedMcp={selectedMcp}
+              onToggleMcp={(id) =>
+                setSelectedMcp((prev) =>
+                  prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                )
+              }
+            />
+          </>
         ) : null}
 
         {annotation ? (

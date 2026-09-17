@@ -4223,3 +4223,146 @@ select {
     letter-spacing: -0.2px;
   }
 }
+
+/* ── Queue Panel (排队队列) ── */
+.queue-panel {
+  margin: 0 24px 10px 24px;
+  padding: 10px 14px;
+  background: var(--bg-2);
+  border: 1px solid rgba(0, 229, 199, 0.25);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  animation: fadeIn 0.2s ease-in-out;
+}
+.queue-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border-light);
+  padding-bottom: 6px;
+}
+.queue-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.queue-item {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.queue-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+.queue-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.queue-item-badge {
+  background: rgba(0, 229, 199, 0.12);
+  color: var(--primary);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+}
+.queue-item-time {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+.queue-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.queue-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  border-radius: var(--radius-xs);
+  padding: 2px 7px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: var(--font-ui);
+}
+.queue-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-0);
+  border-color: var(--primary);
+}
+.queue-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.queue-btn.danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.queue-item-text {
+  font-size: 13px;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 80px;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+.queue-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.queue-edit-input {
+  width: 100%;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-focus);
+  color: var(--text-0);
+  padding: 8px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  outline: none;
+  resize: vertical;
+}
+.queue-edit-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.queue-edit-save-btn {
+  background: var(--primary);
+  color: white;
+  border: none;
+  padding: 3px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.queue-edit-cancel-btn {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  padding: 3px 10px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  cursor: pointer;
+}

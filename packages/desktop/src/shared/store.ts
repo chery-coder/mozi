@@ -10,6 +10,8 @@ import type { SessionState, SessionSummary } from '@mozi/protocol';
 import type { AgentEvent, TokenUsage } from '@mozi/shared';
 import { type RenderItem, eventToRenderItems } from './render-item.js';
 
+import type { QueuedPrompt } from '@mozi/protocol';
+
 export interface SubAgentNode {
   subSessionId: string;
   agentType: string;
@@ -34,6 +36,8 @@ export interface SessionView {
   contextBudget?: number;
   /** 流式缓冲区（跟随模式）：最后一条 assistant 是否在流式。 */
   streaming: boolean;
+  /** 排队中的消息队列。 */
+  queue?: QueuedPrompt[];
 }
 
 export interface UiState {
@@ -51,7 +55,7 @@ export function initialState(): UiState {
 }
 
 function emptyView(id: string): SessionView {
-  return { id, state: 'idle', items: [], subagents: [], pendingApprovals: [], streaming: false };
+  return { id, state: 'idle', items: [], subagents: [], pendingApprovals: [], streaming: false, queue: [] };
 }
 
 /** 应用一个引擎事件到某个会话视图（不可变更新）。 */
@@ -205,6 +209,15 @@ export function applySessionStatus(
   return next;
 }
 
+export function applySessionQueue(
+  state: UiState,
+  sessionId: string,
+  queue: QueuedPrompt[],
+): UiState {
+  const view = state.views[sessionId] ?? emptyView(sessionId);
+  return commit(state, sessionId, { ...view, queue });
+}
+
 export function applySessionList(state: UiState, sessions: SessionSummary[]): UiState {
   return { ...state, sessions };
 }
@@ -249,9 +262,15 @@ export class UiStore {
       this.state = applySessionStatus(this.state, p.sessionId, p.state);
       this.emit();
     });
+    const offQueue = client.on('session:queue', (payload: never) => {
+      const p = payload as unknown as { sessionId: string; items: QueuedPrompt[] };
+      this.state = applySessionQueue(this.state, p.sessionId, p.items);
+      this.emit();
+    });
     return () => {
       offEvent();
       offStatus();
+      offQueue();
     };
   }
 
@@ -272,6 +291,11 @@ export class UiStore {
 
   status(sessionId: string, state: SessionState): void {
     this.state = applySessionStatus(this.state, sessionId, state);
+    this.emit();
+  }
+
+  queue(sessionId: string, items: QueuedPrompt[]): void {
+    this.state = applySessionQueue(this.state, sessionId, items);
     this.emit();
   }
 

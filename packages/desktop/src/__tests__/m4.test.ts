@@ -96,10 +96,17 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.INVOKE_CHANNELS).toContain('schedule:toggle');
     expect(proto.INVOKE_CHANNELS).toContain('schedule:delete');
     expect(proto.INVOKE_CHANNELS).toContain('schedule:runNow');
-    expect(proto.INVOKE_CHANNELS.length).toBe(39);
+    expect(proto.INVOKE_CHANNELS).toContain('image:read');
+    expect(proto.INVOKE_CHANNELS).toContain('session:export');
+    expect(proto.INVOKE_CHANNELS).toContain('queue:list');
+    expect(proto.INVOKE_CHANNELS).toContain('queue:update');
+    expect(proto.INVOKE_CHANNELS).toContain('queue:remove');
+    expect(proto.INVOKE_CHANNELS).toContain('queue:reorder');
+    expect(proto.INVOKE_CHANNELS.length).toBe(45);
     // send 清单
     expect(proto.SEND_CHANNELS).toContain('engine:event');
     expect(proto.SEND_CHANNELS).toContain('session:status');
+    expect(proto.SEND_CHANNELS).toContain('session:queue');
     expect(proto.SEND_CHANNELS).toContain('updater:download-progress');
     expect(proto.SEND_CHANNELS).toContain('schedule:changed');
   });
@@ -189,7 +196,7 @@ describe('§10.4 会话池：多会话并行 / 事件扇出 / 生命周期', () 
     expect(events.some((e) => e.type === 'task.completed')).toBe(true);
   });
 
-  it('同一会话并发 run:start → 第二个被 ERR_SESSION_BUSY 拒绝', async () => {
+  it('同一会话并发 run:start → 进入排队队列（accepted: true）', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
       release = r;
@@ -201,10 +208,10 @@ describe('§10.4 会话池：多会话并行 / 事件扇出 / 生命周期', () 
     const s = await service.create({ workspaceRoot: dir });
     const r1 = service.start({ sessionId: s.id, text: 'a' });
     expect(r1.accepted).toBe(true);
-    // 立即再发：引擎尚在运行 → busy
+    // 立即再发：进入排队队列
     const r2 = service.start({ sessionId: s.id, text: 'b' });
-    expect(r2.accepted).toBe(false);
-    expect(r2.error?.code).toBe('ERR_SESSION_BUSY');
+    expect(r2.accepted).toBe(true);
+    expect(service.getQueue(s.id).length).toBe(1);
     release();
     void gate;
   });
@@ -266,6 +273,50 @@ describe('§10.4 会话池：多会话并行 / 事件扇出 / 生命周期', () 
     const t0 = Date.now();
     await service.shutdown(2000);
     expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
+  it('Prompt 排队队列：运行中追加入排队，支持编辑/撤销/重排', async () => {
+    const reg = makeRegistry({
+      'task 1': [{ type: 'text', text: 'reply 1' }],
+      'task 2': [{ type: 'text', text: 'reply 2' }],
+      'task 3': [{ type: 'text', text: 'reply 3' }],
+    });
+    const queueEvents: unknown[] = [];
+    const service = new AgentService({
+      sessionDir,
+      providers: reg,
+      emit: (ev) => {
+        if ((ev as unknown as { type: string }).type === 'session:queue') queueEvents.push(ev);
+      },
+    });
+    const s = await service.create({ workspaceRoot: dir });
+    const r1 = service.start({ sessionId: s.id, text: 'task 1' });
+    expect(r1.accepted).toBe(true);
+
+    // 运行中追加两条
+    const r2 = service.start({ sessionId: s.id, text: 'task 2' });
+    const r3 = service.start({ sessionId: s.id, text: 'task 3' });
+    expect(r2.accepted).toBe(true);
+    expect(r3.accepted).toBe(true);
+
+    let queue = service.getQueue(s.id);
+    expect(queue.length).toBe(2);
+    expect(queue[0]!.text).toBe('task 2');
+    expect(queue[1]!.text).toBe('task 3');
+
+    // 编辑 task 2 -> task 2 modified
+    queue = service.updateQueueItem(s.id, queue[0]!.id, 'task 2 modified');
+    expect(queue[0]!.text).toBe('task 2 modified');
+
+    // 调整顺序
+    queue = service.reorderQueue(s.id, [queue[1]!.id, queue[0]!.id]);
+    expect(queue[0]!.text).toBe('task 3');
+    expect(queue[1]!.text).toBe('task 2 modified');
+
+    // 撤销 task 3
+    queue = service.removeQueueItem(s.id, queue[0]!.id);
+    expect(queue.length).toBe(1);
+    expect(queue[0]!.text).toBe('task 2 modified');
   });
 
   it('list() 合并磁盘会话与内存池状态', async () => {

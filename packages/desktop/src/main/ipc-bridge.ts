@@ -67,6 +67,11 @@ export interface IpcBridgeDeps {
   /** 本地图片读取（image:read 通道；主进程注入 node fs + 白名单校验）。 */
   readImage?: ImageReader;
   /**
+   * 会话分享导出（session:export 通道）：原生保存框选路径并写入 HTML 文件。
+   * 由主进程用 electron.dialog + node fs 注入；不可用时 handler 返回错误。
+   */
+  exportTranscript?: TranscriptExporter;
+  /**
    * 原生目录选择器（新建任务时选本地文件夹作为 workspace）：
    * 返回选中的目录绝对路径；用户取消时返回 null。由主进程用 electron.dialog 注入。
    */
@@ -100,6 +105,21 @@ export interface ReadImageResult {
  * 会话内截图卡片（display.kind='image'）经 `image:read` 加载缩略图 / 放大图。
  */
 export type ImageReader = (path: string) => Promise<ReadImageResult>;
+
+/** 会话分享导出请求（渲染进程把生成好的 HTML 交主进程落盘）。 */
+export interface TranscriptExportRequest {
+  title: string;
+  defaultFilename: string;
+  html: string;
+}
+
+/**
+ * 会话分享导出器（主进程注入 electron.dialog + node fs）：
+ * 弹原生保存框 → 用户取消返回 { ok, canceled: true } → 否则写文件返回 { ok, path }。
+ */
+export type TranscriptExporter = (
+  req: TranscriptExportRequest,
+) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
 
 export class IpcBridge {
   private readonly sessionWindow = new Map<string, string>();
@@ -150,6 +170,7 @@ export class IpcBridge {
       browserRegistry,
       captureScreen,
       readImage,
+      exportTranscript,
       pickWorkspace,
       tasks,
     } = this.deps;
@@ -166,6 +187,7 @@ export class IpcBridge {
         this.emitStatus(req.sessionId, summary.state);
         // 历史事件回放：渲染端重建消息 / 上下文占用 / 子智能体树。
         service.replayEvents(req.sessionId);
+        this.send('session:queue', { sessionId: req.sessionId, items: service.getQueue(req.sessionId) });
       }
       return summary;
     });
@@ -184,6 +206,12 @@ export class IpcBridge {
       settings.clearSessionAllows(req.sessionId);
       return service.delete(req.sessionId);
     });
+
+    // ── 排队队列（Prompt Queue）──────────────────────────
+    channel.handle('queue:list', (req) => service.getQueue(req.sessionId));
+    channel.handle('queue:update', (req) => service.updateQueueItem(req.sessionId, req.queueId, req.text));
+    channel.handle('queue:remove', (req) => service.removeQueueItem(req.sessionId, req.queueId));
+    channel.handle('queue:reorder', (req) => service.reorderQueue(req.sessionId, req.queueIds));
 
     // ── 更换会话项目文件夹（输入栏「+」→ 选择项目文件夹）──────────
     channel.handle('session:setWorkspace', async (req) => {
@@ -516,13 +544,10 @@ export class IpcBridge {
     });
 
     channel.handle('provider:remove', (req: ProviderRemoveRequest) => {
-      const removed = this.guardedWrite<{ ok: boolean; error?: string }>(
-        () => {
-          settings.removeProvider(req.id);
-          return { ok: true };
-        },
-        '删除 provider 失败',
-      );
+      const removed = this.guardedWrite<{ ok: boolean; error?: string }>(() => {
+        settings.removeProvider(req.id);
+        return { ok: true };
+      }, '删除 provider 失败');
       if (!removed.ok) return removed;
       this.providersChanged();
       return { ok: true };
@@ -677,6 +702,27 @@ export class IpcBridge {
       try {
         const r = await readImage(p);
         return { ok: true, base64: r.base64, mime: r.mime };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    });
+
+    // ── 会话分享：对话稿（独立 HTML）经原生保存框写到本地 ──────────
+    channel.handle('session:export', async (req: TranscriptExportRequest) => {
+      if (!exportTranscript) {
+        return { ok: false, error: '导出不可用（主进程未注入对话框）' };
+      }
+      const html = typeof req?.html === 'string' ? req.html : '';
+      if (!html) return { ok: false, error: '导出内容为空' };
+      try {
+        return await exportTranscript({
+          title: typeof req?.title === 'string' && req.title ? req.title : 'Mozi',
+          defaultFilename:
+            typeof req?.defaultFilename === 'string' && req.defaultFilename
+              ? req.defaultFilename
+              : 'mozi-session.html',
+          html,
+        });
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
       }

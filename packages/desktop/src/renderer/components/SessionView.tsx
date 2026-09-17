@@ -59,8 +59,7 @@ function ToolImage({ api, path }: { api?: MoziApi; path: string }): React.ReactE
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, path]);
+  }, [api, path, t]);
 
   if (error) {
     return <div className="tool-image-error">🖼 {error}</div>;
@@ -82,6 +81,347 @@ function ToolImage({ api, path }: { api?: MoziApi; path: string }): React.ReactE
   );
 }
 
+function formatTime(ts?: string): string {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  } catch {
+    return '';
+  }
+}
+
+function CodeBlock({
+  language,
+  code,
+}: {
+  language: string;
+  code: string;
+  key?: React.Key;
+}): React.ReactElement {
+  const [copied, setCopied] = React.useState(false);
+  const handleCopy = (): void => {
+    void navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  const lineCount = code.trim() ? code.trim().split('\n').length : 1;
+
+  return (
+    <div className="code-block-container">
+      <div className="code-block-header">
+        <span className="code-lang-tag">{language || 'code'}</span>
+        <span className="code-meta-info">
+          {lineCount} 行 · {code.length} 字符
+        </span>
+        <button className="code-copy-btn" onClick={handleCopy} type="button">
+          {copied ? '✓ 已复制' : '📋 复制代码'}
+        </button>
+      </div>
+      <div className="code-block-body">
+        <pre>
+          <code>{code}</code>
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+function renderInlineText(text: string): React.ReactNode[] {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
+      return (
+        <code key={idx} className="inline-code">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return part;
+  });
+}
+
+function FormattedMessage({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming?: boolean;
+}): React.ReactElement {
+  let processedText = text;
+  if (streaming) {
+    const matches = text.match(/```/g);
+    if (matches && matches.length % 2 !== 0) {
+      processedText += '\n```';
+    }
+  }
+
+  const codeBlockRegex = /```([a-zA-Z0-9_+#-]*)\n([\s\S]*?)```/g;
+  const elements: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = codeBlockRegex.exec(processedText)) !== null) {
+    const textBefore = processedText.slice(lastIndex, match.index);
+    if (textBefore) {
+      elements.push(<span key={`text-${lastIndex}`}>{renderInlineText(textBefore)}</span>);
+    }
+    const language = match[1] ?? '';
+    const code = match[2] ?? '';
+    elements.push(<CodeBlock key={`code-${match.index}`} language={language} code={code} />);
+    lastIndex = match.index + match[0].length;
+  }
+
+  const textAfter = processedText.slice(lastIndex);
+  if (textAfter) {
+    elements.push(<span key={`text-${lastIndex}`}>{renderInlineText(textAfter)}</span>);
+  }
+
+  return (
+    <>
+      {elements}
+      {streaming ? <span className="msg-streaming">▌</span> : null}
+    </>
+  );
+}
+
+function AssistantMessage({
+  item,
+}: {
+  item: Extract<RenderItem, { kind: 'assistant' }>;
+}): React.ReactElement {
+  const [copied, setCopied] = React.useState(false);
+  const handleCopy = (): void => {
+    void navigator.clipboard.writeText(item.text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const timeStr = formatTime(item.ts);
+  const charCount = item.text.length;
+
+  return (
+    <div className="msg msg-assistant">
+      <div className="msg-header">
+        <div className="msg-label">
+          <span className="msg-dot">●</span>
+          <span className="msg-name">Mozi</span>
+          <span className="msg-tag">AI Agent</span>
+        </div>
+        <div className="msg-meta-right">
+          {charCount > 0 ? <span className="msg-stats">{charCount} 字</span> : null}
+          {timeStr ? <span className="msg-time">{timeStr}</span> : null}
+          <button
+            className="msg-action-btn"
+            onClick={handleCopy}
+            title="复制完整回复"
+            type="button"
+          >
+            {copied ? '✓ 已复制' : '📋 复制'}
+          </button>
+        </div>
+      </div>
+      <div className="msg-text">
+        <FormattedMessage text={item.text} streaming={item.streaming} />
+      </div>
+    </div>
+  );
+}
+
+function UserMessage({ item }: { item: Extract<RenderItem, { kind: 'user' }> }): React.ReactElement {
+  const [copied, setCopied] = React.useState(false);
+  const handleCopy = (): void => {
+    void navigator.clipboard.writeText(item.text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const timeStr = formatTime(item.ts);
+
+  return (
+    <div className="msg msg-user">
+      <div className="msg-header">
+        <div className="msg-label">
+          <span className="msg-avatar">👤</span>
+          <span className="msg-name">用户</span>
+        </div>
+        <div className="msg-meta-right">
+          {timeStr ? <span className="msg-time">{timeStr}</span> : null}
+          <button className="msg-action-btn" onClick={handleCopy} title="复制提示词" type="button">
+            {copied ? '✓ 已复制' : '📋 复制'}
+          </button>
+        </div>
+      </div>
+      <div className="msg-text">{item.text}</div>
+    </div>
+  );
+}
+
+function ReasoningBox({
+  item,
+}: {
+  item: Extract<RenderItem, { kind: 'reasoning' }>;
+}): React.ReactElement {
+  const [expanded, setExpanded] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+
+  const handleCopy = (e: React.MouseEvent<HTMLButtonElement>): void => {
+    e.stopPropagation();
+    void navigator.clipboard.writeText(item.text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const timeStr = formatTime(item.ts);
+  const charCount = item.text.length;
+
+  return (
+    <div className="reasoning-box">
+      <div className="reasoning-header" onClick={() => setExpanded(!expanded)}>
+        <div className="reasoning-title">
+          <span className="reasoning-arrow">{expanded ? '▼' : '▶'}</span>
+          <span>🧠 深度思考 / 推理过程</span>
+          <span className="reasoning-count">({charCount} 字符)</span>
+        </div>
+        <div className="reasoning-actions">
+          {timeStr ? <span className="reasoning-time">{timeStr}</span> : null}
+          <button className="reasoning-copy-btn" onClick={handleCopy} type="button">
+            {copied ? '✓ 已复制' : '📋 复制'}
+          </button>
+        </div>
+      </div>
+      {expanded ? (
+        <div className="reasoning-body">
+          <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{item.text}</pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ToolCard({
+  item,
+  api,
+}: {
+  item: Extract<RenderItem, { kind: 'tool' }>;
+  api?: MoziApi;
+}): React.ReactElement {
+  const [expanded, setExpanded] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+
+  const handleCopyArgs = (e: React.MouseEvent<HTMLButtonElement>): void => {
+    e.stopPropagation();
+    if (item.args != null) {
+      void navigator.clipboard.writeText(JSON.stringify(item.args, null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const hasDetails = item.args != null || Boolean(item.summary);
+  const timeStr = formatTime(item.ts);
+
+  return (
+    <div className={`tool-card ${item.state}`}>
+      <div
+        className={`tool-header ${hasDetails ? 'clickable' : ''}`}
+        onClick={() => hasDetails && setExpanded(!expanded)}
+      >
+        <span className={`tool-icon ${item.state}`}>
+          {item.state === 'error'
+            ? '✗'
+            : item.state === 'done'
+              ? '✓'
+              : item.state === 'running'
+                ? '◐'
+                : '→'}
+        </span>
+        <span className="tool-name">{item.name || item.callId}</span>
+        {item.traceId ? (
+          <span className="trace-tag" title={`Trace ID: ${item.traceId}`}>
+            trace:{item.traceId.slice(-6)}
+          </span>
+        ) : null}
+        {timeStr ? <span className="tool-time">{timeStr}</span> : null}
+        {item.durationMs != null ? (
+          <span className="tool-duration">{item.durationMs}ms</span>
+        ) : (
+          <span className="tool-duration">{item.state === 'running' ? '执行中...' : ''}</span>
+        )}
+        {hasDetails ? <span className="tool-expand-icon">{expanded ? '▲' : '▼'}</span> : null}
+      </div>
+
+      {item.summary && !expanded ? <div className="tool-summary">{item.summary}</div> : null}
+
+      {expanded ? (
+        <div className="tool-details-body">
+          {item.args != null ? (
+            <div className="tool-args-section">
+              <div className="tool-section-header">
+                <span>📌 调用参数 (Arguments)</span>
+                <button className="tool-copy-btn" onClick={handleCopyArgs} type="button">
+                  {copied ? '✓ 已复制' : '📋 复制参数'}
+                </button>
+              </div>
+              <pre className="tool-args-json">{JSON.stringify(item.args, null, 2)}</pre>
+            </div>
+          ) : null}
+          {item.summary ? (
+            <div className="tool-result-section">
+              <div className="tool-section-header">
+                <span>📄 执行输出 (Output)</span>
+              </div>
+              <pre className="tool-result-text">{item.summary}</pre>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {item.display?.kind === 'image' ? <ToolImage api={api} path={item.display.path} /> : null}
+    </div>
+  );
+}
+
+function UsageRow({ item }: { item: Extract<RenderItem, { kind: 'usage' }> }): React.ReactElement {
+  const timeStr = formatTime(item.ts);
+  return (
+    <div className="usage-row-card">
+      <div className="usage-pill">
+        <span className="usage-icon">⚡</span>
+        <span className="usage-label">本轮消耗</span>
+        <span className="usage-stat">
+          In: <strong>{item.usage.inputTokens.toLocaleString()}</strong>
+        </span>
+        <span className="usage-sep">·</span>
+        <span className="usage-stat">
+          Out: <strong>{item.usage.outputTokens.toLocaleString()}</strong>
+        </span>
+        <span className="usage-sep">·</span>
+        <span className="usage-stat">
+          Total: <strong>{item.usage.totalTokens.toLocaleString()}</strong>
+        </span>
+        {item.steps != null ? (
+          <>
+            <span className="usage-sep">·</span>
+            <span className="usage-stat">{item.steps} 步</span>
+          </>
+        ) : null}
+        {item.usage.costUsd ? (
+          <>
+            <span className="usage-sep">·</span>
+            <span className="usage-cost">${item.usage.costUsd.toFixed(4)}</span>
+          </>
+        ) : null}
+        {timeStr ? <span className="usage-time">{timeStr}</span> : null}
+      </div>
+    </div>
+  );
+}
+
 function RenderRow({
   item,
   api,
@@ -92,69 +432,18 @@ function RenderRow({
 }): React.ReactElement | null {
   switch (item.kind) {
     case 'user':
-      return (
-        <div className="msg msg-user">
-          <div className="msg-label">用户</div>
-          <div className="msg-text">{item.text}</div>
-        </div>
-      );
+      return <UserMessage item={item} />;
     case 'assistant':
-      return (
-        <div className="msg msg-assistant">
-          <div className="msg-label">● Mozi</div>
-          <div className="msg-text">
-            {item.text}
-            {item.streaming ? <span className="msg-streaming">▌</span> : null}
-          </div>
-        </div>
-      );
+      return <AssistantMessage item={item} />;
     case 'reasoning':
-      return (
-        <div className="reasoning-box">
-          <div
-            className="reasoning-header"
-            onClick={(e) => {
-              const el = e.currentTarget.nextElementSibling as HTMLElement;
-              if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
-            }}
-          >
-            <span>▶</span> 推理过程
-          </div>
-          <div className="reasoning-body" style={{ display: 'none' }}>
-            <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{item.text}</pre>
-          </div>
-        </div>
-      );
+      return <ReasoningBox item={item} />;
     case 'tool':
-      return (
-        <div className="tool-card">
-          <div className="tool-header">
-            <span className={`tool-icon ${item.state}`}>
-              {item.state === 'error'
-                ? '✗'
-                : item.state === 'done'
-                  ? '✓'
-                  : item.state === 'running'
-                    ? '◐'
-                    : '→'}
-            </span>
-            <span className="tool-name">{item.name || item.callId}</span>
-            {item.durationMs != null ? (
-              <span className="tool-duration">{item.durationMs}ms</span>
-            ) : (
-              <span className="tool-duration">{item.state === 'running' ? '...' : ''}</span>
-            )}
-          </div>
-          {item.summary ? <div className="tool-summary">{item.summary}</div> : null}
-          {item.display?.kind === 'image' ? (
-            <ToolImage api={api} path={item.display.path} />
-          ) : null}
-        </div>
-      );
+      return <ToolCard item={item} api={api} />;
     case 'compacted':
       return (
         <div className="compact-notice">
           <span>🗜</span> 上下文已压缩：移除 {item.removedTurns} 条，节省 ~{item.savedTokens} tokens
+          {item.ts ? <span className="notice-time">{formatTime(item.ts)}</span> : null}
         </div>
       );
     case 'subagent':
@@ -170,16 +459,13 @@ function RenderRow({
       );
     case 'notice':
       return (
-        <div className={item.level === 'error' ? 'notice-error' : 'notice-warn'}>{item.text}</div>
-      );
-    case 'usage':
-      return (
-        <div className="usage-row">
-          in={item.usage.inputTokens} out={item.usage.outputTokens}
-          {item.steps != null ? ` · ${item.steps} step(s)` : ''}
-          {item.usage.costUsd ? ` · $${item.usage.costUsd.toFixed(4)}` : ''}
+        <div className={item.level === 'error' ? 'notice-error' : 'notice-warn'}>
+          {item.text}
+          {item.ts ? <span className="notice-time">{formatTime(item.ts)}</span> : null}
         </div>
       );
+    case 'usage':
+      return <UsageRow item={item} />;
     case 'approval':
     case 'todo':
       return null;
@@ -279,11 +565,11 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
   const messagesRef = React.useRef<HTMLDivElement | null>(null);
   const shouldScrollRef = React.useRef(true);
 
-  const scrollToBottom = (): void => {
+  const scrollToBottom = React.useCallback((): void => {
     const el = messagesRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  };
+  }, []);
 
   const onScroll = (): void => {
     const el = messagesRef.current;
@@ -295,17 +581,17 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
 
   // 新消息到达或流式更新时：若用户本来在底部，则自动滚动到底部。
   React.useEffect(() => {
-    if (shouldScrollRef.current) {
+    if (view.items.length > 0 && shouldScrollRef.current) {
       scrollToBottom();
     }
     return undefined;
-  }, [view.items]);
+  }, [view.items, scrollToBottom]);
 
   // 初始挂载也滚到底部。
   React.useEffect(() => {
     scrollToBottom();
     return undefined;
-  }, []);
+  }, [scrollToBottom]);
 
   return (
     <div className="chat-view">

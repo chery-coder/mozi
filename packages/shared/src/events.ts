@@ -20,7 +20,9 @@ export interface CommandSegment {
   color: 'green' | 'yellow' | 'red';
 }
 
-export type AgentEvent =
+export type AgentEvent = AgentEventVariants & { traceId?: string };
+
+export type AgentEventVariants =
   // 会话
   | { type: 'session.started'; sessionId: string; config: unknown; ts: string }
   | { type: 'session.resumed'; sessionId: string; replayedEvents: number; ts: string }

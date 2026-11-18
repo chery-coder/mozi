@@ -136,6 +136,8 @@ export class AgentEngine {
   private hostSink?: (e: AgentEvent) => void;
   /** 会话级 hook 提示缓冲（M18 §18.4）：inherited=上一轮产生的提示，fresh=本轮新产生。 */
   private readonly hookNotes = new Map<string, { inherited: string[]; fresh: string[] }>();
+  /** Side-Effect 工具幂等结果缓存（M23 阶段四：防止重复写操作）。 */
+  private readonly idempotencyCache = new Map<string, ToolResult>();
 
   constructor(private readonly deps: EngineDeps) {
     this.approval = deps.approval ?? new InteractiveApprovalGateway();
@@ -259,6 +261,12 @@ export class AgentEngine {
   }
 
   async *run(input: RunInput): AsyncGenerator<AgentEvent> {
+    const traceId = input.traceId || genId('tr');
+    const withTrace = <E extends AgentEvent>(e: E): E => {
+      if (!e.traceId) e.traceId = traceId;
+      return e;
+    };
+
     const override: Partial<SessionConfig> = { ...(input.overrides ?? {}) };
     if (this.deps.policyMode && !override.policy) {
       override.policy = { mode: this.deps.policyMode, rules: [] };
@@ -267,7 +275,7 @@ export class AgentEngine {
       (input.session as Session | undefined) ??
       this.deps.sessions.loadOrCreate(input.sessionId, override);
     if (session.running) {
-      yield {
+      yield withTrace({
         type: 'error',
         error: {
           code: ErrorCodes.ERR_SESSION_BUSY,
@@ -276,7 +284,7 @@ export class AgentEngine {
         },
         recoverable: false,
         ts: now(),
-      };
+      });
       return;
     }
     // 已有会话（resume / 二次消息）：loadOrCreate 的 override 不生效，
@@ -297,8 +305,8 @@ export class AgentEngine {
 
     try {
       const turnId = genId('turn');
-      yield { type: 'turn.started', turnId, input: input.text, ts: now() };
-      this.log(session, { type: 'turn.started', turnId, input: input.text, ts: now() });
+      yield withTrace({ type: 'turn.started', turnId, input: input.text, ts: now() });
+      this.log(session, withTrace({ type: 'turn.started', turnId, input: input.text, ts: now() }));
       session.messages.push({ role: 'user', content: [{ type: 'text', text: input.text }] });
 
       // ---- M18 生命周期钩子：session:start（一次）----
@@ -321,12 +329,12 @@ export class AgentEngine {
       const limits = session.limits;
       for (let step = 0; step < limits.maxSteps; step++) {
         if (ac.signal.aborted) {
-          yield { type: 'task.completed', reason: 'user_interrupt', ts: now() };
+          yield withTrace({ type: 'task.completed', reason: 'user_interrupt', ts: now() });
           break;
         }
 
         // ── Auto-Compact（§5.4）：预算命中且距上次压缩 ≥ minIntervalTurns ──
-        await this.maybeCompact(session, tracker, sid, (e) => this.pending.push(e));
+        await this.maybeCompact(session, tracker, sid, (e) => this.pending.push(withTrace(e)));
 
         // ── M16 每轮：节流刷新语义检索（注入 L4 由 ContextManager 完成）──
         await this.deps.memoryManager?.onTurn(step, input.text);
@@ -339,44 +347,65 @@ export class AgentEngine {
           ...(hn ? { hookNotes: [...hn.inherited, ...hn.fresh] } : {}),
         });
         // ── 上下文占用快照（UI 上下文面板数据源）：本轮发送给模型的估算 token ──
-        const ctxEvent: AgentEvent = {
+        const ctxEvent: AgentEvent = withTrace({
           type: 'context.usage',
           usedTokens: view.estimatedTokens,
           budgetTokens: this.deps.context.budgetFor(session),
           turnIndex: step,
           ts: now(),
-        };
+        });
         yield ctxEvent;
         this.log(session, ctxEvent);
-        const provider = this.deps.providers.resolve(session.config.models.executor);
-        const stream = provider.chat({
-          messages: view.messages,
-          tools: this.toolSchemasFor(session),
-          signal: ac.signal,
-          maxOutputTokens: limits.maxOutputTokens,
-          sessionId: session.id,
-        });
 
         let reply: AssistantMessage | undefined;
-        for await (const ev of stream) {
-          if (ev.type === 'text.delta') yield { type: 'message.delta', text: ev.text, ts: now() };
-          if (ev.type === 'usage' && ev.usage) session.usage = mergeUsage(session.usage, ev.usage);
+        try {
+          const provider = this.deps.providers.resolve(session.config.models.executor);
+          const stream = provider.chat({
+            messages: view.messages,
+            tools: this.toolSchemasFor(session),
+            signal: ac.signal,
+            maxOutputTokens: limits.maxOutputTokens,
+            sessionId: session.id,
+          });
+
+          for await (const ev of stream) {
+            if (ev.type === 'text.delta') yield withTrace({ type: 'message.delta', text: ev.text, ts: now() });
+            if (ev.type === 'usage' && ev.usage) session.usage = mergeUsage(session.usage, ev.usage);
+          }
+          reply = stream.result();
+        } catch (primaryErr) {
+          const fallbackId = this.deps.providers.getFallback(session.config.models.executor);
+          if (fallbackId) {
+            const fallbackProvider = this.deps.providers.resolve(fallbackId);
+            const fallbackStream = fallbackProvider.chat({
+              messages: view.messages,
+              tools: this.toolSchemasFor(session),
+              signal: ac.signal,
+              maxOutputTokens: limits.maxOutputTokens,
+              sessionId: session.id,
+            });
+            for await (const ev of fallbackStream) {
+              if (ev.type === 'text.delta') yield withTrace({ type: 'message.delta', text: ev.text, ts: now() });
+              if (ev.type === 'usage' && ev.usage) session.usage = mergeUsage(session.usage, ev.usage);
+            }
+            reply = fallbackStream.result();
+          } else {
+            throw primaryErr;
+          }
         }
-        reply = stream.result();
+
         if (ac.signal.aborted) {
-          yield { type: 'task.completed', reason: 'user_interrupt', ts: now() };
+          yield withTrace({ type: 'task.completed', reason: 'user_interrupt', ts: now() });
           break;
         }
 
         // ── 空响应兜底（修复"发完即完成、不报错"）──
-        // provider 层已对"整个流零事件"抛错；这里兜底"流合法但内容为空"
-        //（content / reasoning / toolCalls 全空），给出明确错误而非静默完成。
         if (
           !reply.content &&
           !reply.reasoning &&
           (!reply.toolCalls || reply.toolCalls.length === 0)
         ) {
-          yield {
+          yield withTrace({
             type: 'error',
             error: {
               code: ErrorCodes.ERR_PROVIDER_UNAVAILABLE,
@@ -385,7 +414,7 @@ export class AgentEngine {
             },
             recoverable: true,
             ts: now(),
-          };
+          });
           break;
         }
 
@@ -397,13 +426,13 @@ export class AgentEngine {
           }
         }
 
-        yield { type: 'message.completed', message: reply, ts: now() };
-        this.log(session, { type: 'message.completed', message: reply, ts: now() });
+        yield withTrace({ type: 'message.completed', message: reply, ts: now() });
+        this.log(session, withTrace({ type: 'message.completed', message: reply, ts: now() }));
         session.messages.push(reply);
 
         if (!reply.toolCalls || reply.toolCalls.length === 0) {
-          yield { type: 'task.completed', reason: 'model_finished', ts: now() };
-          this.log(session, { type: 'task.completed', reason: 'model_finished', ts: now() });
+          yield withTrace({ type: 'task.completed', reason: 'model_finished', ts: now() });
+          this.log(session, withTrace({ type: 'task.completed', reason: 'model_finished', ts: now() }));
           break;
         }
 
@@ -411,9 +440,9 @@ export class AgentEngine {
         const groups = this.deps.tools.groupBySafety(reply.toolCalls);
         for (const group of groups) {
           const outcomes = await Promise.all(
-            group.map((call) => this.executeOne(session, call, ac.signal)),
+            group.map((call) => this.executeOne(session, call, ac.signal, traceId)),
           );
-          for (const evs of outcomes) for (const e of evs) yield e;
+          for (const evs of outcomes) for (const e of evs) yield withTrace(e);
         }
 
         // shell 之后工作区可能被外部修改：增量扫描（§5.6）。
@@ -437,19 +466,19 @@ export class AgentEngine {
           hnEnd.fresh = [];
         }
 
-        yield { type: 'turn.completed', usage: session.usage, steps: step + 1, ts: now() };
-        this.log(session, {
+        yield withTrace({ type: 'turn.completed', usage: session.usage, steps: step + 1, ts: now() });
+        this.log(session, withTrace({
           type: 'turn.completed',
           usage: session.usage,
           steps: step + 1,
           ts: now(),
-        });
+        }));
 
         // ── 成本预警（turn 粒度评估会话级；UI 订阅 cost.warning 展示）──
         if (this.deps.costLimits) {
           const warn = checkSessionCost(session.usage, this.deps.costLimits);
           if (warn) {
-            yield {
+            yield withTrace({
               type: 'cost.warning',
               scope: warn.scope,
               costUsd: warn.costUsd,
@@ -457,7 +486,7 @@ export class AgentEngine {
               percent: warn.percent,
               message: warn.message,
               ts: now(),
-            };
+            });
           }
         }
       }
@@ -469,7 +498,7 @@ export class AgentEngine {
         recoverable: e.recoverable,
         detail: e.detail,
       };
-      yield { type: 'error', error: ae, recoverable: e.recoverable, ts: now() };
+      yield withTrace({ type: 'error', error: ae, recoverable: e.recoverable, ts: now() });
     } finally {
       session.running = false;
       if (!session.parentSessionId) this.deps.sessions.updateRunning(sid, false);
@@ -484,7 +513,7 @@ export class AgentEngine {
     if (this.pending.length) {
       const flushed: AgentEvent[] = [];
       while (this.pending.length) flushed.push(this.pending.shift()!);
-      for (const e of flushed) yield e;
+      for (const e of flushed) yield withTrace(e);
     }
   }
 
@@ -606,11 +635,13 @@ export class AgentEngine {
     session: Session,
     call: ToolCall,
     signal: AbortSignal,
+    traceId?: string,
   ): Promise<AgentEvent[]> {
     const evs: AgentEvent[] = [];
     const sid = session.id;
     const sink = this.sinks.get(sid);
     const push = (e: AgentEvent): void => {
+      if (traceId && !e.traceId) e.traceId = traceId;
       evs.push(e);
       this.log(session, e);
       // 实时出口：让 Supervisor 在阻塞（如等待审批）之前就能桥接事件。
@@ -623,6 +654,26 @@ export class AgentEngine {
         this.hostSink?.(e);
       }
     };
+
+    // ── M23 阶段四：Side-Effect 写工具幂等 Key 校验 ──
+    const key = call.idempotencyKey || `${sid}:${call.name}:${JSON.stringify(call.arguments ?? {})}`;
+    const isSideEffect =
+      call.riskLevel === 'write' ||
+      call.riskLevel === 'exec' ||
+      ['edit_file', 'patch', 'write_file', 'memory_write', 'git'].includes(call.name);
+
+    if (isSideEffect && this.idempotencyCache.has(key)) {
+      const cached = this.idempotencyCache.get(key)!;
+      push({ type: 'tool.requested', call, ts: now() });
+      push({ type: 'tool.completed', callId: call.id, result: { ...cached, callId: call.id }, ts: now() });
+      session.messages.push({
+        role: 'tool',
+        callId: call.id,
+        content: cached.content,
+        isError: cached.isError,
+      });
+      return evs;
+    }
 
     push({ type: 'tool.requested', call, ts: now() });
 
@@ -762,6 +813,9 @@ export class AgentEngine {
       // todo_list 等会话级状态变更立即落盘。
       if (call.name === 'todo_list' && !session.parentSessionId) {
         this.deps.sessions.saveMeta(session.id, session.meta);
+      }
+      if (isSideEffect && !result.isError) {
+        this.idempotencyCache.set(key, result);
       }
       push({ type: 'tool.completed', callId: call.id, result, ts: now() });
       session.messages.push({

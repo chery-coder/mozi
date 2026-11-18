@@ -69,6 +69,34 @@ function resolveMentionQuery(query: string): MentionQuery {
   return { dir: '', query, filter: '' };
 }
 
+/** 24 个斜杠命令清单（与 Core/Engine 对齐）。 */
+const SLASH_COMMANDS: Array<{ cmd: string; desc: string; category: string }> = [
+  { cmd: '/approve', desc: '处理或调整当前审批流程', category: 'workflow' },
+  { cmd: '/cloud', desc: '切换/创建到云端执行', category: 'workflow' },
+  { cmd: '/cloud-environment', desc: '选择管理云环境', category: 'workflow' },
+  { cmd: '/compact', desc: '手动压缩上下文 Token', category: 'context' },
+  { cmd: '/fast', desc: '切换快速响应模式', category: 'config' },
+  { cmd: '/feedback', desc: '提交产品使用反馈', category: 'agent' },
+  { cmd: '/fork', desc: '分叉创建新分支任务', category: 'workflow' },
+  { cmd: '/goal', desc: '创建/管理持续推进目标', category: 'agent' },
+  { cmd: '/ide-context', desc: '注入 IDE 编辑器上下文', category: 'context' },
+  { cmd: '/init', desc: '初始化 AGENTS.md 约定', category: 'config' },
+  { cmd: '/local', desc: '使用本地执行环境', category: 'workflow' },
+  { cmd: '/mcp', desc: '查看管理 MCP 连接', category: 'config' },
+  { cmd: '/memories', desc: '查看/管理持久化记忆', category: 'context' },
+  { cmd: '/model', desc: '选择模型 (gpt-5.6-sol)', category: 'config' },
+  { cmd: '/pet', desc: '管理状态宠物/角色', category: 'agent' },
+  { cmd: '/personality', desc: '选择沟通个性 (Friendly/Pragmatic)', category: 'config' },
+  { cmd: '/plan', desc: '进入/生成计划模式', category: 'workflow' },
+  { cmd: '/project', desc: '查看/切换项目上下文', category: 'context' },
+  { cmd: '/reasoning', desc: '调整推理深度 (low/med/high)', category: 'config' },
+  { cmd: '/review', desc: '启动 Code Review 审查', category: 'git' },
+  { cmd: '/side', desc: '发起侧边对话 Side-chat', category: 'workflow' },
+  { cmd: '/status', desc: '查看任务与环境状态', category: 'agent' },
+  { cmd: '/task', desc: '创建/管理异步子任务', category: 'workflow' },
+  { cmd: '/worktree', desc: '使用/管理 Git Worktree', category: 'git' },
+];
+
 export function InputBar(props: InputBarProps): React.ReactElement {
   const { t } = useApp();
   const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -82,6 +110,18 @@ export function InputBar(props: InputBarProps): React.ReactElement {
   const [mentionLoading, setMentionLoading] = React.useState(false);
   const [mentionError, setMentionError] = React.useState<string | null>(null);
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [slashActiveIndex, setSlashActiveIndex] = React.useState(0);
+
+  const isSlashOpen = props.input.startsWith('/') && !props.input.includes(' ');
+  const visibleSlashCommands = React.useMemo(() => {
+    if (!isSlashOpen) return [];
+    const q = props.input.toLowerCase();
+    return SLASH_COMMANDS.filter((item) => item.cmd.toLowerCase().startsWith(q));
+  }, [isSlashOpen, props.input]);
+
+  React.useEffect(() => {
+    setSlashActiveIndex(0);
+  }, [props.input]);
   // mention 类型缓存（relPath → isDir）：发送展开引用清单时标注「文件夹」。
   // 非 null 断言：本仓 renderer tsconfig 下 useRef 泛型解析为可能为 null，
   // 但 React 运行时保证 ref.current 初始化即为传入值。
@@ -201,6 +241,32 @@ export function InputBar(props: InputBarProps): React.ReactElement {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (isSlashOpen && visibleSlashCommands.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashActiveIndex((i) => (i + 1) % visibleSlashCommands.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashActiveIndex((i) => (i - 1 + visibleSlashCommands.length) % visibleSlashCommands.length);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const picked = visibleSlashCommands[slashActiveIndex];
+        if (picked) {
+          props.setInput(`${picked.cmd} `);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        props.setInput('');
+        return;
+      }
+    }
+
     if (mention && visibleEntries.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -322,7 +388,43 @@ export function InputBar(props: InputBarProps): React.ReactElement {
               </div>
             )}
           </div>
+        ) : isSlashOpen && visibleSlashCommands.length > 0 ? (
+          <div className="mention-pop" role="listbox" aria-label="Slash Commands">
+            <div className="mention-pop-head">
+              <span className="mention-pop-title">
+                <span className="status-dot running" style={{ width: 6, height: 6 }} />
+                斜杠命令 ({visibleSlashCommands.length} / {SLASH_COMMANDS.length})
+              </span>
+              <span className="mention-pop-hint">
+                ↑↓ 方向键选择 · Enter / Tab 确认
+              </span>
+            </div>
+            <div className="mention-list">
+              {visibleSlashCommands.map((item, i) => (
+                <button
+                  type="button"
+                  key={item.cmd}
+                  role="option"
+                  aria-selected={i === slashActiveIndex}
+                  className={`mention-item${i === slashActiveIndex ? ' active' : ''}`}
+                  onMouseEnter={() => setSlashActiveIndex(i)}
+                  onMouseDown={(e: React.MouseEvent<HTMLButtonElement>) => {
+                    e.preventDefault();
+                    props.setInput(`${item.cmd} `);
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="mention-item-cmd">{item.cmd}</span>
+                    <span className="mention-item-category">{item.category}</span>
+                  </div>
+                  <span className="mention-item-desc">{item.desc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : null}
+
+
 
         <PlusMenu
           workspaceLabel={props.workspaceLabel}

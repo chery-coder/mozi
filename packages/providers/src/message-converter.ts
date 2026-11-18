@@ -516,7 +516,7 @@ function toOpenAiResponseTool(t: {
     type: 'function',
     name: t.name,
     description: t.description,
-    ...(t.parameters as Record<string, unknown>),
+    parameters: (t.parameters ?? { type: 'object', properties: {} }) as Record<string, unknown>,
   };
 }
 

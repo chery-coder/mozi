@@ -15,15 +15,16 @@ export interface LightboxProps {
 export function Lightbox(props: LightboxProps): React.ReactElement {
   const { t } = useApp();
 
+  const { onClose } = props;
+
   // Esc 关闭：挂载时监听，卸载时移除。
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') props.onClose();
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [onClose]);
 
   return (
     <div

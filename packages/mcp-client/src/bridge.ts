@@ -60,23 +60,25 @@ export class McpBridge {
 
   async connectAll(): Promise<void> {
     this.connectErrors.clear();
-    // 顺序连接以避免一次性过多子进程；单 server 失败不影响其他（错误隔离，§8.14）。
-    for (const entry of this.servers) {
-      try {
-        await this.connectOne(entry);
-      } catch (err) {
-        const msg = (err as Error).message || String(err);
-        this.connectErrors.set(entry.config.id, msg);
-        this.deps.emit?.({
-          type: 'internal.debug',
-          message: `mcp connect failed: ${entry.config.id}: ${msg}`,
-          ts: new Date().toISOString(),
-        });
-      }
+    if (!this.readResourceTool) {
+      this.readResourceTool = new ReadResourceTool(this);
+      this.deps.registry.register(this.readResourceTool);
     }
-    // 注册内置资源读取工具（一次）。
-    this.readResourceTool = new ReadResourceTool(this);
-    this.deps.registry.register(this.readResourceTool);
+    await Promise.allSettled(
+      this.servers.map(async (entry) => {
+        try {
+          await this.connectOne(entry);
+        } catch (err) {
+          const msg = (err as Error).message || String(err);
+          this.connectErrors.set(entry.config.id, msg);
+          this.deps.emit?.({
+            type: 'internal.debug',
+            message: `mcp connect failed: ${entry.config.id}: ${msg}`,
+            ts: new Date().toISOString(),
+          });
+        }
+      }),
+    );
   }
 
   private async connectOne(entry: McpServerEntry): Promise<void> {

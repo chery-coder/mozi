@@ -102,7 +102,8 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.INVOKE_CHANNELS).toContain('queue:update');
     expect(proto.INVOKE_CHANNELS).toContain('queue:remove');
     expect(proto.INVOKE_CHANNELS).toContain('queue:reorder');
-    expect(proto.INVOKE_CHANNELS.length).toBe(45);
+    expect(proto.INVOKE_CHANNELS).toContain('pr:list');
+    expect(proto.INVOKE_CHANNELS.length).toBe(46);
     // send 清单
     expect(proto.SEND_CHANNELS).toContain('engine:event');
     expect(proto.SEND_CHANNELS).toContain('session:status');

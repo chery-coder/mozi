@@ -44,6 +44,7 @@ logs/
 .temp/
 .DS_Store
 Thumbs.db
+xianyu-filter-check.png
 
 # Local build/verify scratch dirs (not part of the repo)
 .build/

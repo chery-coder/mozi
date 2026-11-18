@@ -97,7 +97,9 @@ export function createEngine(opts: CreateEngineOptions): AgentEngine {
 /** 异步工厂：连接 MCP server 并注册其工具/资源/命令（M8 §8.5-8.7）。 */
 export async function createEngineAsync(opts: CreateEngineOptions): Promise<CreatedEngine> {
   const created = createEngineInternal(opts);
-  if (created.mcp) await created.mcp.connectAll();
+  if (created.mcp) {
+    void created.mcp.connectAll().catch(() => {});
+  }
   return created;
 }
 

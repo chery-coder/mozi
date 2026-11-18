@@ -206,8 +206,10 @@ describe('消息格式转换器', () => {
       const result = toOpenAiResponsesRequest([userTextMsg], { tools });
       expect(result.tools).toHaveLength(1);
       const t = result.tools?.[0]!;
+      expect(t.type).toBe('function');
       expect(t.name).toBe('read_file');
       expect(t.description).toBe('Read a file');
+      expect(t.parameters).toEqual({ type: 'object', properties: { path: { type: 'string' } } });
     });
   });
 

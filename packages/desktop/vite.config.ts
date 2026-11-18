@@ -15,6 +15,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: __dirname,
   base: './',
+  esbuild: {
+    jsx: 'automatic',
+  },
   build: {
     outDir: 'dist/renderer',
     emptyOutDir: true,
@@ -37,7 +40,7 @@ export default defineConfig({
         // 放宽 CSP：允许 file: 源，确保 ES Module 脚本在 file:// 下可加载
         out = out.replace(
           /content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;"/,
-          'content="default-src \'self\' file:; script-src \'self\' \'unsafe-inline\' file:; style-src \'self\' \'unsafe-inline\' file:; img-src \'self\' data: file:; connect-src \'self\' ipc: https:;"',
+          "content=\"default-src 'self' file:; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: file:; connect-src 'self' ipc: https:;\"",
         );
         return out;
       },

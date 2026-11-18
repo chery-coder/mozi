@@ -121,6 +121,7 @@ export const ALLOWED_INVOKE: InvokeChannel[] = [
   'browser:saveAnnotated',
   'browser:attach',
   'browser:detach',
+  'session:export',
   'image:read',
   'workspace:pick',
   'workspace:listEntries',
@@ -130,11 +131,17 @@ export const ALLOWED_INVOKE: InvokeChannel[] = [
   'schedule:toggle',
   'schedule:delete',
   'schedule:runNow',
+  'queue:list',
+  'queue:update',
+  'queue:remove',
+  'queue:reorder',
+  'pr:list',
 ];
 
 export const ALLOWED_SEND: SendChannel[] = [
   'engine:event',
   'session:status',
+  'session:queue',
   'updater:status',
   'updater:download-progress',
   'schedule:changed',

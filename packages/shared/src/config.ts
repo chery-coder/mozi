@@ -25,6 +25,7 @@ export interface SessionConfig {
 export interface RunInput {
   sessionId: string;
   text: string;
+  traceId?: string;
   overrides?: Partial<SessionConfig>;
   signal?: AbortSignal;
   /** 由 Supervisor 注入的既有会话（子 Agent 复用内存态，避免重复 loadOrCreate）。 */

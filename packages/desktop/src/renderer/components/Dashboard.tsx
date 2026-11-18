@@ -2,7 +2,7 @@ import type { DashboardStats } from '@mozi/protocol';
 /**
  * 仪表盘 — Mozi Studio 生产级 UI。
  */
-import * as React from 'react';
+import type * as React from 'react';
 import { useApp } from '../i18n.js';
 
 export interface DashboardProps {

@@ -1,7 +1,7 @@
 /**
  * 安全面板 — Mozi Studio (i18n + 三主题)
  */
-import * as React from 'react';
+import type * as React from 'react';
 import { useApp } from '../i18n.js';
 
 export interface SecurityPanelProps {

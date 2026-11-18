@@ -45,6 +45,7 @@ export interface ToolCall {
   name: string;
   arguments: unknown;
   riskLevel: RiskLevel;
+  idempotencyKey?: string;
 }
 
 export type DisplayPayload =

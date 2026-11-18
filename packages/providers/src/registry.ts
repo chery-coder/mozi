@@ -12,6 +12,7 @@ export interface ProviderMeta {
 export class ProviderRegistry {
   private byModel = new Map<string, LLMProvider>();
   private aliases = new Map<string, string>(); // alias -> model id
+  private fallbacks = new Map<string, string>(); // modelId -> fallback modelId
 
   register(provider: LLMProvider): this {
     this.byModel.set(provider.id, provider);
@@ -22,6 +23,7 @@ export class ProviderRegistry {
   clear(): this {
     this.byModel.clear();
     this.aliases.clear();
+    this.fallbacks.clear();
     return this;
   }
 
@@ -29,6 +31,17 @@ export class ProviderRegistry {
   alias(alias: string, modelId: string): this {
     this.aliases.set(alias, modelId);
     return this;
+  }
+
+  /** 注册降级 Provider（当原 modelId 无法服务时自动切至 fallbackModelId）。 */
+  setFallback(modelId: string, fallbackModelId: string): this {
+    this.fallbacks.set(modelId, fallbackModelId);
+    return this;
+  }
+
+  getFallback(modelId: string): string | undefined {
+    const key = this.aliases.get(modelId) ?? modelId;
+    return this.fallbacks.get(key) ?? this.fallbacks.get(modelId);
   }
 
   resolve(modelId: string): LLMProvider {

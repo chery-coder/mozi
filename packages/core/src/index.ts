@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @mozi/core —— 引擎包对外入口（零 UI 依赖，可独立嵌入 Node.js ≥ 20）。
  */
 export * from './session/session-store.js';
@@ -14,5 +14,9 @@ export * from './subagent/supervisor.js';
 export * from './engine/agent-engine.js';
 export * from './engine/approve.js';
 export * from './engine/factory.js';
+export * from './engine/mode-manager.js';
+export * from './engine/slash-commands.js';
+export * from './memory/personality.js';
 export * from './tasks/index.js';
 export { Workspace, createBuiltinRegistry } from '@mozi/tools';
+

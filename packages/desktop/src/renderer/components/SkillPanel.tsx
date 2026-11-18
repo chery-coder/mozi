@@ -57,6 +57,13 @@ export function SkillPanel(props: SkillPanelProps): React.ReactElement {
   const [importError, setImportError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState('');
 
+  const catLabels: Record<SkillInfo['category'], string> = {
+    builtin: t('skills.category.builtin'),
+    custom: t('skills.category.custom'),
+    imported: t('skills.category.imported'),
+  };
+
+
   const filtered = props.skills.filter((s) => {
     if (filter !== 'all' && s.category !== filter) return false;
     if (

@@ -47,6 +47,10 @@ import type { McpManager } from './mcp-manager.js';
 import type { SettingsStore } from './settings-store.js';
 import { listSkills } from './skill-scanner.js';
 import type { TaskSchedulerHost } from './tasks-host.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export interface IpcBridgeDeps {
   service: AgentService;
@@ -773,6 +777,83 @@ export class IpcBridge {
     channel.handle('schedule:runNow', async (req: { id: string }) =>
       tasks ? tasks.runNow(req.id) : { ok: false, error: '定时任务宿主不可用' },
     );
+
+    // ── Pull Request 实时数据源（GitHub CLI gh pr list）─────────
+    channel.handle('pr:list', async (req: { workspacePath?: string }) => {
+      const cwd = req.workspacePath || process.cwd();
+      const repoName = cwd.replace(/\\/g, '/').split('/').pop() || cwd;
+      try {
+        const { stdout } = await execFileAsync(
+          'gh',
+          [
+            'pr',
+            'list',
+            '--limit',
+            '50',
+            '--json',
+            'number,title,state,isDraft,author,headRefName,additions,deletions,changedFiles,updatedAt,url',
+          ],
+          { cwd, shell: true, timeout: 10000 },
+        );
+        const parsed = JSON.parse(stdout) as Array<{
+          number: number;
+          title: string;
+          state: string;
+          isDraft?: boolean;
+          author?: { login?: string; name?: string };
+          headRefName?: string;
+          additions?: number;
+          deletions?: number;
+          changedFiles?: number;
+          updatedAt?: string;
+          url?: string;
+        }>;
+
+        const prs = parsed.map((item) => {
+          let status: 'open' | 'merged' | 'closed' | 'draft' = 'open';
+          if (item.isDraft) {
+            status = 'draft';
+          } else if (item.state.toLowerCase() === 'merged') {
+            status = 'merged';
+          } else if (item.state.toLowerCase() === 'closed') {
+            status = 'closed';
+          } else {
+            status = 'open';
+          }
+          return {
+            id: item.number,
+            title: item.title,
+            branch: item.headRefName || 'main',
+            status,
+            additions: item.additions ?? 0,
+            deletions: item.deletions ?? 0,
+            changedFiles: item.changedFiles ?? 0,
+            author: item.author?.login || item.author?.name || 'unknown',
+            updatedAt: item.updatedAt || new Date().toISOString(),
+            url: item.url,
+            project: repoName,
+          };
+        });
+
+        return { ok: true, prs, workspacePath: cwd, repoName };
+      } catch (err: unknown) {
+        const errorMsg = err instanceof Error ? err.message : String(err);
+        const ghMissing =
+          errorMsg.includes('ENOENT') ||
+          errorMsg.includes('gh: command not found') ||
+          errorMsg.includes('is not recognized') ||
+          errorMsg.includes('not recognized as an internal or external command');
+        return {
+          ok: false,
+          workspacePath: cwd,
+          repoName,
+          error: ghMissing
+            ? '未检测到 GitHub CLI (gh)。请先安装 gh 工具或完成认证: gh auth login (https://cli.github.com)'
+            : `获取 PR 列表失败: ${errorMsg}`,
+          ghMissing,
+        };
+      }
+    });
   }
 
   /**

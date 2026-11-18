@@ -465,6 +465,27 @@ export interface InvokeChannels {
   'queue:update': (req: { sessionId: string; queueId: string; text: string }) => QueuedPrompt[];
   'queue:remove': (req: { sessionId: string; queueId: string }) => QueuedPrompt[];
   'queue:reorder': (req: { sessionId: string; queueIds: string[] }) => QueuedPrompt[];
+  // Pull Request (gh CLI / Git 实时拉取)
+  'pr:list': (req: { workspacePath?: string }) => {
+    ok: boolean;
+    prs?: Array<{
+      id: number;
+      title: string;
+      branch: string;
+      status: 'open' | 'merged' | 'closed' | 'draft';
+      additions: number;
+      deletions: number;
+      changedFiles: number;
+      author: string;
+      updatedAt: string;
+      url?: string;
+      project?: string;
+    }>;
+    workspacePath?: string;
+    repoName?: string;
+    error?: string;
+    ghMissing?: boolean;
+  };
 }
 
 export type InvokeChannel = keyof InvokeChannels;
@@ -534,6 +555,7 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'queue:update',
   'queue:remove',
   'queue:reorder',
+  'pr:list',
 ];
 
 export const SEND_CHANNELS: SendChannel[] = [

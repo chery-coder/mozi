@@ -2,7 +2,7 @@ import type { TokenUsage } from '@mozi/shared';
 /**
  * TokenCounter — Mozi Studio 生产级 UI。
  */
-import * as React from 'react';
+import type * as React from 'react';
 
 export interface TokenCounterProps {
   usage?: TokenUsage;

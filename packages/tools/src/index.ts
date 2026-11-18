@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @mozi/tools —— 内置工具集与注册表（M3）。
  */
 export * from './types.js';
@@ -22,3 +22,8 @@ export * from './memory-forget.js';
 export * from './screenshot.js';
 export * from './git.js';
 export * from './browser.js';
+export * from './imagegen.js';
+export * from './office-artifacts.js';
+export * from './computer-use.js';
+export * from './webmcp.js';
+

@@ -351,6 +351,57 @@ export class MemoryStore {
     return { hits: bm, mode: 'bm25' };
   }
 
+  /**
+   * RAG 混合检索：BM25 词频检索与 Embedding 向量检索通过 RRF (Reciprocal Rank Fusion) 算法做双路加权融合重排（M23 阶段三）。
+   */
+  async hybridRetrieve(
+    query: string,
+    opts: { topK?: number; threshold?: number; rrfK?: number } = {},
+  ): Promise<{ hits: Array<{ entry: MemoryEntry; score: number }>; mode: 'hybrid' | 'vector' | 'bm25' }> {
+    this.ensureLoaded();
+    const semantic = this.entries('semantic');
+    const topK = opts.topK ?? RETRIEVAL_TOP_K;
+    const threshold = opts.threshold ?? RETRIEVAL_THRESHOLD;
+    const rrfK = opts.rrfK ?? 60;
+    if (!semantic.length) return { hits: [], mode: 'hybrid' };
+
+    let vectorHits: Array<{ entry: MemoryEntry; score: number }> = [];
+    const [qv] = await this.embedding.embed([query]);
+    if (qv?.length) {
+      vectorHits = semantic
+        .filter((e) => e.embedding?.length)
+        .map((e) => ({ entry: e, score: cosine(qv, e.embedding!) }))
+        .filter((x) => x.score >= threshold)
+        .sort((a, b) => b.score - a.score);
+    }
+
+    const bmHits = this.search(query, { layer: 'semantic', limit: topK * 2 });
+
+    if (!vectorHits.length && !bmHits.length) return { hits: [], mode: 'hybrid' };
+    if (!vectorHits.length) return { hits: bmHits.slice(0, topK), mode: 'bm25' };
+
+    const scores = new Map<string, { entry: MemoryEntry; score: number }>();
+    vectorHits.forEach((v, rank) => {
+      const rrf = 1 / (rrfK + rank + 1);
+      scores.set(v.entry.id, { entry: v.entry, score: rrf });
+    });
+    bmHits.forEach((b, rank) => {
+      const rrf = 1 / (rrfK + rank + 1);
+      const existing = scores.get(b.entry.id);
+      if (existing) {
+        existing.score += rrf;
+      } else {
+        scores.set(b.entry.id, { entry: b.entry, score: rrf });
+      }
+    });
+
+    const fused = [...scores.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+
+    return { hits: fused, mode: 'hybrid' };
+  }
+
   // ---------- 注入（L1/L2 全量 + 语义 top-k） ----------
 
   /**

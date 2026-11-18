@@ -12,7 +12,7 @@ import type {
   ToolCall,
 } from '@mozi/shared';
 
-export type RenderItem =
+export type RenderItemVariants =
   | { kind: 'user'; id: string; text: string; ts: string }
   | { kind: 'assistant'; id: string; text: string; streaming: boolean; ts: string }
   | { kind: 'reasoning'; id: string; text: string; ts: string }
@@ -70,6 +70,8 @@ export type RenderItem =
   | { kind: 'notice'; id: string; level: 'info' | 'warn' | 'error'; text: string; ts: string }
   | { kind: 'usage'; id: string; usage: TokenUsage; steps?: number; ts: string };
 
+export type RenderItem = RenderItemVariants & { traceId?: string };
+
 let seq = 0;
 function nextId(prefix: string): string {
   seq += 1;
@@ -81,11 +83,15 @@ export function resetRenderIdSeq(): void {
   seq = 0;
 }
 
-/**
- * 事件 → RenderItem 归约（纯函数，可单测 / 快照）。
- * streaming 合并由调用方（store）负责：message.delta 追加到最后一条 assistant。
- */
 export function eventToRenderItems(event: AgentEvent): RenderItem[] {
+  const items = innerEventToRenderItems(event);
+  if (event.traceId) {
+    for (const item of items) item.traceId = event.traceId;
+  }
+  return items;
+}
+
+function innerEventToRenderItems(event: AgentEvent): RenderItem[] {
   const ts = event.ts;
   switch (event.type) {
     case 'turn.started':

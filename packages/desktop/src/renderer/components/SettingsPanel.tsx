@@ -410,35 +410,87 @@ export function SettingsPanel(props: SettingsPanelProps): React.ReactElement {
     else setEditError(result.error ?? '更新失败');
   };
 
+  type SettingsCategory = 'all' | 'general' | 'providers' | 'security' | 'mcp' | 'cost';
+  const [category, setCategory] = React.useState<SettingsCategory>('all');
+
   return (
     <div className="settings">
-      <div className="settings-title">设置</div>
+      <div className="settings-title">设置中心</div>
 
-      {/* ── 基础设置 ───────────────────────────────────────── */}
-      <div className="setting-section">
-        <div className="setting-section-title">
-          <span>⚙️</span> 基础设置
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-1)' }}>关闭主窗口时</span>
-          <Select
-            style={{ minWidth: 260 }}
-            value={props.closeBehavior}
-            options={[
-              { value: 'quit', label: CLOSE_BEHAVIOR_LABELS.quit },
-              { value: 'tray', label: CLOSE_BEHAVIOR_LABELS.tray },
-            ]}
-            onChange={(v) => props.onSetCloseBehavior(v as CloseBehavior)}
-          />
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>
-          {props.closeBehavior === 'tray'
-            ? '关闭主窗口后应用在系统托盘常驻，后台任务继续运行；点击托盘图标或「退出 Mozi」可恢复 / 退出。'
-            : '关闭主窗口即退出应用，后台任务将终止。'}
-        </div>
+      {/* ── 设置分类导航 Tab ── */}
+      <div className="settings-category-bar">
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'all' ? 'active' : ''}`}
+          onClick={() => setCategory('all')}
+        >
+          🌐 全部设置
+        </button>
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'general' ? 'active' : ''}`}
+          onClick={() => setCategory('general')}
+        >
+          ⚙️ 基础设置
+        </button>
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'providers' ? 'active' : ''}`}
+          onClick={() => setCategory('providers')}
+        >
+          🔌 模型 / Provider
+        </button>
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'security' ? 'active' : ''}`}
+          onClick={() => setCategory('security')}
+        >
+          🛡️ 安全与策略
+        </button>
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'mcp' ? 'active' : ''}`}
+          onClick={() => setCategory('mcp')}
+        >
+          🔗 MCP 服务
+        </button>
+        <button
+          type="button"
+          className={`settings-cat-tab ${category === 'cost' ? 'active' : ''}`}
+          onClick={() => setCategory('cost')}
+        >
+          📊 费用限制
+        </button>
       </div>
 
-      <div className="setting-section">
+      {/* ── 基础设置 ───────────────────────────────────────── */}
+      {(category === 'all' || category === 'general') ? (
+        <div className="setting-section">
+          <div className="setting-section-title">
+            <span>⚙️</span> 基础设置
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 13, color: 'var(--text-1)' }}>关闭主窗口时</span>
+            <Select
+              style={{ minWidth: 260 }}
+              value={props.closeBehavior}
+              options={[
+                { value: 'quit', label: CLOSE_BEHAVIOR_LABELS.quit },
+                { value: 'tray', label: CLOSE_BEHAVIOR_LABELS.tray },
+              ]}
+              onChange={(v) => props.onSetCloseBehavior(v as CloseBehavior)}
+            />
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 8 }}>
+            {props.closeBehavior === 'tray'
+              ? '关闭主窗口后应用在系统托盘常驻，后台任务继续运行；点击托盘图标或「退出 Mozi」可恢复 / 退出。'
+              : '关闭主窗口即退出应用，后台任务将终止。'}
+          </div>
+        </div>
+      ) : null}
+
+      {(category === 'all' || category === 'providers') ? (
+        <div className="setting-section">
         <div className="setting-section-title">
           <span>🔌</span> 模型 / Provider
           <button
@@ -825,243 +877,252 @@ export function SettingsPanel(props: SettingsPanelProps): React.ReactElement {
           </div>
         ) : null}
       </div>
+      ) : null}
 
-      <div className="setting-section">
-        <div className="setting-section-title">
-          <span>🛡</span> 策略规则
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          <select
-            className="select-field"
-            value={props.policyMode}
-            onChange={(e) => props.onSetPolicyMode(e.target.value as PolicyMode)}
-          >
-            <option value="readonly">readonly</option>
-            <option value="auto">auto</option>
-            <option value="full-auto">full-auto</option>
-          </select>
-          <button
-            className="btn-sm"
-            style={{ marginLeft: 'auto' }}
-            onClick={() => setJsonView(!jsonView)}
-          >
-            {jsonView ? '表格视图' : 'JSON 视图'}
-          </button>
-        </div>
-        {jsonView ? (
-          <div>
-            <textarea
-              style={{
-                height: 160,
-                width: '100%',
-                background: 'var(--bg-1)',
-                border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 8,
-                fontFamily: 'var(--font-mono)',
-                fontSize: 12,
-                color: 'var(--text-0)',
-                outline: 'none',
-              }}
-              value={rulesJson}
-              onChange={(e) => setRulesJson(e.target.value)}
-            />
+      {(category === 'all' || category === 'security') ? (
+        <>
+          <div className="setting-section">
+            <div className="setting-section-title">
+              <span>🛡</span> 策略规则
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+              <select
+                className="select-field"
+                value={props.policyMode}
+                onChange={(e) => props.onSetPolicyMode(e.target.value as PolicyMode)}
+              >
+                <option value="readonly">readonly</option>
+                <option value="auto">auto</option>
+                <option value="full-auto">full-auto</option>
+              </select>
+              <button
+                className="btn-sm"
+                style={{ marginLeft: 'auto' }}
+                onClick={() => setJsonView(!jsonView)}
+              >
+                {jsonView ? '表格视图' : 'JSON 视图'}
+              </button>
+            </div>
+            {jsonView ? (
+              <div>
+                <textarea
+                  style={{
+                    height: 160,
+                    width: '100%',
+                    background: 'var(--bg-1)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: 8,
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 12,
+                    color: 'var(--text-0)',
+                    outline: 'none',
+                  }}
+                  value={rulesJson}
+                  onChange={(e) => setRulesJson(e.target.value)}
+                />
+                <button
+                  className="btn-sm primary"
+                  style={{ marginTop: 8 }}
+                  onClick={() => {
+                    try {
+                      props.onSetPolicyRules(JSON.parse(rulesJson));
+                    } catch {
+                      /* invalid JSON */
+                    }
+                  }}
+                >
+                  应用
+                </button>
+              </div>
+            ) : (
+              <table className="policy-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Match</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {props.policyRules.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.id}</td>
+                      <td style={{ color: 'var(--text-2)' }}>{JSON.stringify(r.match)}</td>
+                      <td
+                        className={
+                          r.action === 'allow'
+                            ? 'action-allow'
+                            : r.action === 'deny'
+                              ? 'action-deny'
+                              : 'action-ask'
+                        }
+                      >
+                        {r.action}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="setting-section">
+            <div className="setting-section-title">
+              <span>🔒</span> 沙箱级别
+            </div>
+            <select
+              className="select-field"
+              style={{ minWidth: 300 }}
+              value={props.sandboxLevel}
+              onChange={(e) => props.onSetSandboxLevel(Number(e.target.value) as 0 | 1 | 2 | 3)}
+            >
+              {[0, 1, 2, 3].map((l) => (
+                <option key={l} value={l}>
+                  {SANDBOX_LABELS[l]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      ) : null}
+
+      {(category === 'all' || category === 'mcp') ? (
+        <div className="setting-section">
+          <div className="setting-section-title">
+            <span>🔗</span> MCP Server 管理
+            <button
+              className="btn-sm"
+              style={{ marginLeft: 'auto', fontSize: 12 }}
+              onClick={() => void openMcpJson()}
+            >
+              {showMcpJson ? '收起 JSON' : '⌨ 编辑 mcp.json'}
+            </button>
             <button
               className="btn-sm primary"
-              style={{ marginTop: 8 }}
-              onClick={() => {
-                try {
-                  props.onSetPolicyRules(JSON.parse(rulesJson));
-                } catch {
-                  /* invalid JSON */
-                }
-              }}
+              style={{ fontSize: 12 }}
+              onClick={() => setShowMcpForm(!showMcpForm)}
             >
-              应用
+              {showMcpForm ? '取消' : '+ 添加 MCP'}
             </button>
           </div>
-        ) : (
-          <table className="policy-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Match</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {props.policyRules.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.id}</td>
-                  <td style={{ color: 'var(--text-2)' }}>{JSON.stringify(r.match)}</td>
-                  <td
-                    className={
-                      r.action === 'allow'
-                        ? 'action-allow'
-                        : r.action === 'deny'
-                          ? 'action-deny'
-                          : 'action-ask'
-                    }
-                  >
-                    {r.action}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
 
-      <div className="setting-section">
-        <div className="setting-section-title">
-          <span>🔗</span> MCP Server 管理
-          <button
-            className="btn-sm"
-            style={{ marginLeft: 'auto', fontSize: 12 }}
-            onClick={() => void openMcpJson()}
-          >
-            {showMcpJson ? '收起 JSON' : '⌨ 编辑 mcp.json'}
-          </button>
-          <button
-            className="btn-sm primary"
-            style={{ fontSize: 12 }}
-            onClick={() => setShowMcpForm(!showMcpForm)}
-          >
-            {showMcpForm ? '取消' : '+ 添加 MCP'}
-          </button>
-        </div>
-
-        {/* ── JSON 直接编辑器：支持 headers / auth / timeoutMs / cwd 全量字段 ── */}
-        {showMcpJson ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-            <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-              直接编辑完整配置（数组，每项一个 server）。http/sse 支持 headers（如 Authorization）、
-              auth、timeoutMs；stdio 支持 env、cwd。保存时逐条校验，全部通过才落盘。
-            </div>
-            <textarea
-              className="input-field"
-              style={{
-                minHeight: 240,
-                fontFamily: 'var(--font-mono)',
-                fontSize: 12,
-                lineHeight: 1.6,
-                resize: 'vertical',
-                whiteSpace: 'pre',
-              }}
-              spellCheck={false}
-              value={mcpJsonText}
-              onChange={(e) => setMcpJsonText(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button className="btn-sm" onClick={() => void loadMcpJson()}>
-                重新加载
-              </button>
-              <button className="btn-sm" onClick={() => setShowMcpJson(false)}>
-                取消
-              </button>
-              <button
-                className="btn-sm primary"
-                disabled={mcpJsonSaving}
-                onClick={() => void saveMcpJson()}
-              >
-                {mcpJsonSaving ? '保存中…' : '校验并保存'}
-              </button>
-            </div>
-            {mcpJsonError ? <div className="test-result fail">{mcpJsonError}</div> : null}
-          </div>
-        ) : null}
-
-        {showMcpForm ? (
-          <McpAddForm onSubmit={props.onMcpAdd} onCancel={() => setShowMcpForm(false)} />
-        ) : null}
-
-        {props.mcpServers.map((m) => (
-          <div key={m.id} className="mcp-card">
-            <span className="mcp-id">{m.id}</span>
-            <span className="mcp-transport">{m.transport}</span>
-            <span className={`mcp-status ${m.status}`}>
-              <span
-                className={`status-dot ${m.status === 'connected' ? 'running' : m.status === 'offline' ? 'failed' : 'pending'}`}
-                style={{ width: 6, height: 6 }}
+          {/* ── JSON 直接编辑器：支持 headers / auth / timeoutMs / cwd 全量字段 ── */}
+          {showMcpJson ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
+                直接编辑完整配置（数组，每项一个 server）。http/sse 支持 headers（如 Authorization）、
+                auth、timeoutMs；stdio 支持 env、cwd。保存时逐条校验，全部通过才落盘。
+              </div>
+              <textarea
+                className="input-field"
+                style={{
+                  minHeight: 240,
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                  resize: 'vertical',
+                  whiteSpace: 'pre',
+                }}
+                spellCheck={false}
+                value={mcpJsonText}
+                onChange={(e) => setMcpJsonText(e.target.value)}
               />
-              {m.status}
-            </span>
-            <span className="mcp-tools">{m.toolCount} tools</span>
-            <span className="mcp-sampling">sampling: {m.sampling ?? 'ask'}</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button className="btn-sm" onClick={() => props.onMcpRestart(m.id)}>
-                重启
-              </button>
-              <button
-                className="skill-delete-btn"
-                title="移除"
-                onClick={() => props.onMcpRemove(m.id)}
-              >
-                ✕
-              </button>
-            </span>
-          </div>
-        ))}
-        {props.mcpServers.length === 0 ? (
-          <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
-            （未配置 MCP server）点击右上角「+ 添加 MCP」接入 stdio / http / sse 服务
-          </div>
-        ) : null}
-      </div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <button className="btn-sm" onClick={() => void loadMcpJson()}>
+                  重新加载
+                </button>
+                <button className="btn-sm" onClick={() => setShowMcpJson(false)}>
+                  取消
+                </button>
+                <button
+                  className="btn-sm primary"
+                  disabled={mcpJsonSaving}
+                  onClick={() => void saveMcpJson()}
+                >
+                  {mcpJsonSaving ? '保存中…' : '校验并保存'}
+                </button>
+              </div>
+              {mcpJsonError ? <div className="test-result fail">{mcpJsonError}</div> : null}
+            </div>
+          ) : null}
 
-      <div className="setting-section">
-        <div className="setting-section-title">
-          <span>🔒</span> 沙箱级别
-        </div>
-        <select
-          className="select-field"
-          style={{ minWidth: 300 }}
-          value={props.sandboxLevel}
-          onChange={(e) => props.onSetSandboxLevel(Number(e.target.value) as 0 | 1 | 2 | 3)}
-        >
-          {[0, 1, 2, 3].map((l) => (
-            <option key={l} value={l}>
-              {SANDBOX_LABELS[l]}
-            </option>
+          {showMcpForm ? (
+            <McpAddForm onSubmit={props.onMcpAdd} onCancel={() => setShowMcpForm(false)} />
+          ) : null}
+
+          {props.mcpServers.map((m) => (
+            <div key={m.id} className="mcp-card">
+              <span className="mcp-id">{m.id}</span>
+              <span className="mcp-transport">{m.transport}</span>
+              <span className={`mcp-status ${m.status}`}>
+                <span
+                  className={`status-dot ${m.status === 'connected' ? 'running' : m.status === 'offline' ? 'failed' : 'pending'}`}
+                  style={{ width: 6, height: 6 }}
+                />
+                {m.status}
+              </span>
+              <span className="mcp-tools">{m.toolCount} tools</span>
+              <span className="mcp-sampling">sampling: {m.sampling ?? 'ask'}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button className="btn-sm" onClick={() => props.onMcpRestart(m.id)}>
+                  重启
+                </button>
+                <button
+                  className="skill-delete-btn"
+                  title="移除"
+                  onClick={() => props.onMcpRemove(m.id)}
+                >
+                  ✕
+                </button>
+              </span>
+            </div>
           ))}
-        </select>
-      </div>
+          {props.mcpServers.length === 0 ? (
+            <div style={{ fontSize: 12, color: 'var(--text-3)' }}>
+              （未配置 MCP server）点击右上角「+ 添加 MCP」接入 stdio / http / sse 服务
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <div className="setting-section">
-        <div className="setting-section-title">
-          <span>$</span> 成本上限
+      {(category === 'all' || category === 'cost') ? (
+        <div className="setting-section">
+          <div className="setting-section-title">
+            <span>$</span> 成本上限
+          </div>
+          <div className="cost-input-group">
+            <label className="cost-input-item">
+              每会话 $
+              <input
+                type="number"
+                placeholder="5.00"
+                value={props.costLimits.perSessionUsd ?? ''}
+                onChange={(e) =>
+                  props.onSetCostLimits({
+                    ...props.costLimits,
+                    perSessionUsd: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+              />
+            </label>
+            <label className="cost-input-item">
+              每日 $
+              <input
+                type="number"
+                placeholder="20.00"
+                value={props.costLimits.perDayUsd ?? ''}
+                onChange={(e) =>
+                  props.onSetCostLimits({
+                    ...props.costLimits,
+                    perDayUsd: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+              />
+            </label>
+          </div>
         </div>
-        <div className="cost-input-group">
-          <label className="cost-input-item">
-            每会话 $
-            <input
-              type="number"
-              placeholder="5.00"
-              value={props.costLimits.perSessionUsd ?? ''}
-              onChange={(e) =>
-                props.onSetCostLimits({
-                  ...props.costLimits,
-                  perSessionUsd: e.target.value ? Number(e.target.value) : undefined,
-                })
-              }
-            />
-          </label>
-          <label className="cost-input-item">
-            每日 $
-            <input
-              type="number"
-              placeholder="20.00"
-              value={props.costLimits.perDayUsd ?? ''}
-              onChange={(e) =>
-                props.onSetCostLimits({
-                  ...props.costLimits,
-                  perDayUsd: e.target.value ? Number(e.target.value) : undefined,
-                })
-              }
-            />
-          </label>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

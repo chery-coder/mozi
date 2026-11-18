@@ -72,7 +72,7 @@ export interface ElectronModule {
       scaleFactor: number;
     };
   };
-  /** 原生对话框（新建任务时选择本地文件夹作为 workspace）。 */
+  /** 原生对话框（选 workspace 文件夹；会话分享导出用保存框）。 */
   dialog?: {
     showOpenDialog(options: {
       title?: string;
@@ -80,6 +80,11 @@ export interface ElectronModule {
       buttonLabel?: string;
       properties: Array<'openFile' | 'openDirectory' | 'multiSelections' | 'createDirectory'>;
     }): Promise<{ canceled: boolean; filePaths: string[] }>;
+    showSaveDialog(options: {
+      title?: string;
+      defaultPath?: string;
+      filters?: Array<{ name: string; extensions: string[] }>;
+    }): Promise<{ canceled: boolean; filePath?: string }>;
   };
   /**
    * webContents 模块（任务浏览器面板：按 id 查找 webview 标签的 guest webContents）。
@@ -462,6 +467,27 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     return r.filePaths[0] ?? null;
   };
 
+  /**
+   * 会话分享导出：原生保存框选路径 → 写独立 HTML 文件（分享按钮 session:export）。
+   * 用户取消 → { ok: true, canceled: true }（渲染进程不提示失败）。
+   */
+  const exportTranscript = async (req: {
+    title: string;
+    defaultFilename: string;
+    html: string;
+  }): Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }> => {
+    const d = electron.dialog;
+    if (!d) return { ok: false, error: '对话框不可用' };
+    const r = await d.showSaveDialog({
+      title: '导出会话对话稿',
+      defaultPath: req.defaultFilename,
+      filters: [{ name: 'HTML', extensions: ['html'] }],
+    });
+    if (r.canceled || !r.filePath) return { ok: true, canceled: true };
+    fs.writeFileSync(r.filePath, req.html, 'utf8');
+    return { ok: true, path: r.filePath };
+  };
+
   bridge = new IpcBridge({
     service,
     settings,
@@ -476,6 +502,8 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     ...(electron.webContents ? { browserRegistry } : {}),
     // 会话内截图放大：node fs 读本地图片（扩展名/大小白名单见 readImage）。
     readImage,
+    // 会话分享导出：原生保存框 + node fs 写 HTML（见 exportTranscript）。
+    ...(electron.dialog ? { exportTranscript } : {}),
     // 定时任务宿主（schedule:* 通道）。
     tasks: tasksHost,
   });

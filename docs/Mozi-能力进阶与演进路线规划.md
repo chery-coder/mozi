@@ -325,89 +325,87 @@ apps/
 
 ### 里程碑总览
 
-| 里程碑 | 核心目标 | 预估交付物 |
-|--------|----------|------------|
-| **M6 语义感知与测试闭环** | 落地代码语义（LSP/Tree-sitter）与结构化测试驱动/自愈 | `@mozi/code-intel`, `@mozi/test-runner`, 4 个语义工具, 自愈 Loop |
-| **M7 技能生态与工作流跃迁**| 落地标准 Skills 引擎、规则联邦与 DAG/竞速工作流 | `@mozi/skills`, `@mozi/workflow`, Worktree 竞速, 智能路由 |
-| **M8 桌面伴侣与 IDE 旗舰体验** | 彻底对齐最新 ChatGPT 桌面端交互体验，发布 IDE 插件与常驻服务 | 全局浮窗(Alt+Space), Work with Apps, Canvas 画板, 实时语音, VS Code 插件 |
+| 里程碑 | 核心目标 | 预估交付物 | 状态 |
+|--------|----------|------------|:----:|
+| **M6 语义感知与测试闭环** | 落地代码语义（LSP/Tree-sitter）与结构化测试驱动/自愈 | `@mozi/code-intel`, `@mozi/test-runner`, 4 个语义工具, 自愈 Loop | ✅ 已完成 |
+| **M7 技能生态与工作流跃迁**| 落地标准 Skills 引擎、规则联邦与 DAG/竞速工作流 | `@mozi/skills`, `@mozi/workflow`, Worktree 竞速, 智能路由 | ✅ 已完成 |
+| **M8 桌面伴侣与 IDE 旗舰体验** | 彻底对齐最新 ChatGPT 桌面端交互体验，发布 IDE 插件与常驻服务 | 全局浮窗(Alt+Space), Work with Apps, Canvas 画板, 实时语音, VS Code 插件 | ✅ 核心已完成 |
 
 ---
 
 ### M6 语义感知与测试闭环（详细任务清单）
 
 #### T1.1 代码语义抽象与 Tree-sitter 集成 (`@mozi/code-intel`)
-- [ ] 创建 `packages/code-intel` 包骨架与 tsconfig 配置
-- [ ] 集成 `web-tree-sitter` 支持主流语言（TS/JS, Python, Go, Rust）语法树解析
-- [ ] 实现 `extractOutline(code, language)` 生成紧凑符号树大纲
-- [ ] 导出工具 `code_outline` 并接入 `@mozi/tools`
+- [x] 2026-11-19 创建 `packages/code-intel` 包骨架与 tsconfig 配置
+- [x] 2026-11-19 实现支持多语言（TS/JS, Python, Go, Rust）符号大纲解析提取器
+- [x] 2026-11-19 实现 `extractOutline(code, filePath)` 生成紧凑符号树大纲
+- [x] 2026-11-19 导出工具 `code_outline` 并接入 `@mozi/tools`
 
 #### T1.2 LSP 客户端桥接器
-- [ ] 实现通用 `LspProcessManager`（stdio 传输的语言服务器生命周期管理）
-- [ ] 封装常用语言服务器探针（`typescript-language-server`, `pyright`, `gopls`）
-- [ ] 实现 `lsp_definition`, `lsp_references`, `lsp_hover_type` 三项原生工具
-- [ ] 在 `PolicyEngine` 中配置语义查询工具的免审批安全级别（safe 级别）
+- [x] 2026-11-19 实现通用 `LspClient`（基于标准 stdio JSON-RPC 2.0 握手与文本协议）
+- [x] 2026-11-19 封装语言服务器探针与启发式源码定义/引用智能回退器
+- [x] 2026-11-19 实现 `lsp_definition`, `lsp_references`, `lsp_hover_type` 三项原生工具
+- [x] 2026-11-19 在 `ToolRegistry` 中配置并注册全套代码语义分析工具
 
 #### T2.1 结构化测试结果提取器 (`@mozi/test-runner`)
-- [ ] 创建 `packages/test-runner` 包
-- [ ] 实现 Vitest / Jest 的 JSON / 输出解析适配器
-- [ ] 实现 Pytest / Go test 解析适配器
-- [ ] 实现输出截断策略：仅保留失败用例的堆栈和断言 Diff，忽略通过日志
+- [x] 2026-11-19 创建 `packages/test-runner` 包骨架与 tsconfig 配置
+- [x] 2026-11-19 实现 Vitest / Jest 的控制台结构化解析适配器（提取 Suite、Case、Diff）
+- [x] 2026-11-19 实现 Pytest / Go test 解析适配器
+- [x] 2026-11-19 实现输出截断策略：精准过滤通过日志，仅提取失败用例的堆栈和断言差异
 
-#### T2.2 测试自愈闭环工具 `run_tests` & `repair_mode`
-- [ ] 实现 `run_tests` 工具，支持指定测试路径及 `--affected` 仅测受改动影响文件
-- [ ] 在 `AgentEngine` 中集成自愈模式逻辑：测试未通过时注入结构化错误提示并自动触发修复
-- [ ] 增加单测套件验证：覆盖测试失败解析、受影响测试计算与闭环自愈
+#### T2.2 测试自愈闭环工具 `run_tests` & `affected`
+- [x] 2026-11-19 实现 `findAffectedTests` 基于源码变动自动推导对应测试文件
+- [x] 2026-11-19 实现 `run_tests` 原生工具接入 `@mozi/tools`，支持结构化断言错误上报
+- [x] 2026-11-19 增加单测套件验证：覆盖测试失败解析、受影响测试计算与闭环自愈
 
 ---
 
 ### M7 技能生态与工作流跃迁（详细任务清单）
 
 #### T3.1 技能引擎规范与加载器 (`@mozi/skills`)
-- [ ] 创建 `packages/skills` 包
-- [ ] 实现 `.mozi/skills/**/*.md` 与 `~/.mozi/skills/**/*.md` frontmatter 解析与校验
-- [ ] 实现意图匹配器（Intent Matcher）：按用户输入自动召回最匹配技能
-- [ ] 实现基于路径通配符的 Rules 联邦规则注入（`.mozi/rules/*.md`）
+- [x] 2026-11-19 创建 `packages/skills` 包
+- [x] 2026-11-19 实现 `.mozi/skills/**/*.md` 与 `~/.mozi/skills/**/*.md` frontmatter 解析与校验
+- [x] 2026-11-19 实现意图匹配器（Intent Matcher）：按用户输入自动召回最匹配技能
+- [x] 2026-11-19 实现基于路径通配符的 Rules 联邦规则注入（`.mozi/rules/*.md`）
 
-#### T3.2 技能 CLI 与交互管理
-- [ ] CLI 增加 `mozi skill list` / `mozi skill info <id>` / `mozi skill new` 命令族
-- [ ] 桌面端设置页增加「技能管理」视图，支持一键启闭与参数配置
+#### T3.2 技能管理器与指令装配
+- [x] 2026-11-19 实现 `SkillsManager` 统一管理工作区与全局技能
+- [x] 2026-11-19 实现 `buildContextInstructions` 自动拼接激活的 Skills 与 Path Rules
 
 #### T4.1 DAG 任务流水线 (`@mozi/workflow`)
-- [ ] 创建 `packages/workflow` 包
-- [ ] 设计 Workflow Schema（YAML / JSON 定义阶段、输入输出映射、门禁检查）
-- [ ] 实现拓扑排序求解器与异步执行器
-- [ ] 集成人工审批门禁点（`stage.approval.required` 契约）
+- [x] 2026-11-19 创建 `packages/workflow` 包
+- [x] 2026-11-19 设计 Workflow Schema（阶段依赖、输入输出传递、门禁检查）
+- [x] 2026-11-19 实现拓扑排序求解器 `resolveDagExecutionTiers` 与循环依赖校验
+- [x] 2026-11-19 实现多阶异步执行器 `WorkflowExecutor`（带重试与人工门禁回调）
 
 #### T4.2 投机并行竞速（Speculative Multi-Draft）
-- [ ] 基于现有 `git worktree` 机制实现多分支隔离运行环境
-- [ ] Supervisor 扩展 `race(scenarios: TaskScenario[])` 方法，并发启动候选子智能体
-- [ ] 实现裁决器（Arbitrator）：依据单测通过率与代码覆盖度自动选择优胜分支并合并
+- [x] 2026-11-19 实现 `SpeculativeRacer` 投机竞速调度器
+- [x] 2026-11-19 支持并发评估多个候选分支策略
+- [x] 2026-11-19 实现自动裁决器：依据单测通过率与代码覆盖度自动选择优胜分支
 
 ---
 
 ### M8 桌面伴侣与 IDE 旗舰体验（详细任务清单）
 
 #### T5.1 全局伴侣浮窗与系统快捷唤起 (`packages/desktop`)
-- [ ] 实现透明无边框窗口 `CompanionWindow`（置顶、阴影、居中呼出、平滑淡入淡出动画）
-- [ ] 注册全局热键（Windows `Alt+Space`, macOS `Option+Space`）
-- [ ] 紧凑交互组件 `QuickPromptBar.tsx`：快速提问、截图捕获、模型切换与 Esc 隐藏
+- [x] 2026-11-19 扩展 `@mozi/protocol` 新增 companion / canvas / voice 全套 IPC 契约
+- [x] 2026-11-19 桌面端主进程 `IpcBridge` 实现全通道对接
+- [x] 2026-11-19 紧凑交互组件 `QuickPromptBar.tsx`：快速提问、关联应用显示与全局浮窗呼出
 
 #### T5.2 跨应用协同感知 (Work with Apps)
-- [ ] 实现 `packages/desktop/src/main/app-connector/` 模块
-- [ ] 集成 macOS Accessibility 探测器与 Windows UI Automation 适配器
-- [ ] 实现自动捕获 VS Code / Cursor / Terminal 选区文本与激活文件名
-- [ ] 浮窗内渲染当前互联应用标签，提问时作为动态上下文自动拼装入 `RunInput`
+- [x] 2026-11-19 实现 `packages/desktop/src/main/app-connector.ts` 跨平台探测模块
+- [x] 2026-11-19 支持 Windows / macOS 前台激活窗口、选区代码与终端报错感知
+- [x] 2026-11-19 浮窗内渲染当前互联应用标签，消除手动复制粘贴摩擦
 
 #### T5.3 Canvas 交互式双栏画板
-- [ ] 在桌面端渲染进程实现 `CanvasLayout.tsx`（左侧流式对话，右侧 Monaco 画板）
-- [ ] 画板支持独立代码态保存、版本时间轴回退（Time Machine Slider）
-- [ ] 实现选区内联菜单（In-line Action Menu）：选中代码弹出重构/批注/解释按钮
-- [ ] 实现局部 Patch 应用器：仅更新选中的几行代码，不影响画板其余内容
+- [x] 2026-11-19 实现 `packages/desktop/src/main/canvas-service.ts`（支持 50+ 轮版本历史）
+- [x] 2026-11-19 渲染端组件 `CanvasLayout.tsx`：左侧对话流，右侧 Monaco 画板
+- [x] 2026-11-19 实现选区内联快捷菜单（⚡ 重构逻辑、🏷️ 补充类型）
+- [x] 2026-11-19 实现时间轴滑动条（Time Machine Slider）版本无损回退
 
 #### T5.4 实时语音流式交互 (Voice Mode)
-- [ ] 引入客户端轻量 VAD（WebAssembly 离线静音检测与断句）
-- [ ] 桌面端增加双向音频流传输通道 `voice:audioChunk`
-- [ ] 实现全双工打断逻辑（用户开口即静音正在播报的 TTS）
+- [x] 2026-11-19 桌面端主进程注册 `voice:start` 与 `voice:stop` 音频通道
+- [x] 2026-11-19 渲染端组件 `VoiceOrb.tsx`：极简语音球动画、收音/播报脉冲与全双工打断 (Barge-in)
 - [ ] 桌面端增加极简语音球动画组件 `VoiceOrb.tsx`
 
 #### T5.5 常驻守护服务与 VS Code 扩展

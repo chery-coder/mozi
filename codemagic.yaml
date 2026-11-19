@@ -32,9 +32,7 @@ workflows:
           node packages/desktop/scripts/package.mjs --mac
       - name: Upload to Gitee Release
         script: |
-          if [ -n "$GITEE_TOKEN" ]; then
-            node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
-          fi
+          node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
     artifacts:
       - packages/desktop/release/*.dmg
       - packages/desktop/release/*.zip
@@ -71,9 +69,7 @@ workflows:
           node packages/desktop/scripts/package.mjs --linux
       - name: Upload to Gitee Release
         script: |
-          if [ -n "$GITEE_TOKEN" ]; then
-            node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
-          fi
+          node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
     artifacts:
       - packages/desktop/release/*.AppImage
       - packages/desktop/release/*.deb
@@ -121,9 +117,7 @@ workflows:
           ls -la release-mobile/android
       - name: Upload to Gitee Release
         script: |
-          if [ -n "$GITEE_TOKEN" ]; then
-            node scripts/upload-to-gitee-release.mjs release-mobile/android || true
-          fi
+          node scripts/upload-to-gitee-release.mjs release-mobile/android || true
     artifacts:
       - release-mobile/android/*.apk
       - apps/mobile/android/app/build/outputs/apk/**/*.apk
@@ -184,9 +178,7 @@ workflows:
           fi
       - name: Upload to Gitee Release
         script: |
-          if [ -n "$GITEE_TOKEN" ]; then
-            node scripts/upload-to-gitee-release.mjs release-mobile/ios || true
-          fi
+          node scripts/upload-to-gitee-release.mjs release-mobile/ios || true
     artifacts:
       - release-mobile/ios/*.ipa
       - apps/mobile/ios/build/*.ipa

@@ -1,6 +1,11 @@
 {
   "name": "@mozi/desktop",
   "version": "0.1.0",
+  "homepage": "https://gitee.com/JingRuirui/mozi-agent",
+  "author": {
+    "name": "Mozi Team",
+    "email": "support@mozi.dev"
+  },
   "description": "Electron desktop app (main + renderer).",
   "license": "MIT",
   "type": "module",

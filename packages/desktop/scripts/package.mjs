@@ -219,8 +219,10 @@ function stage() {
     name: 'mozi',
     productName: desktopPkg.build?.productName ?? 'Mozi',
     version,
-    description: rootPkg.description ?? desktopPkg.description,
-    author: { name: 'Mozi' },
+    description: rootPkg.description ?? desktopPkg.description ?? 'Mozi Agent Desktop Client',
+    homepage: 'https://gitee.com/JingRuirui/mozi-agent',
+    author: { name: 'Mozi Team', email: 'support@mozi.dev' },
+    maintainer: 'Mozi Team <support@mozi.dev>',
     license: desktopPkg.license ?? 'MIT',
     // 运行期产物自包含：安装包内不需要任何 node_modules。
     main: 'dist/main/index.cjs',
@@ -362,12 +364,17 @@ async function runLinuxBuilder(eb, stageDir, buildConfig, platformFiles) {
     linux: {
       ...(buildConfig.linux ?? {}),
       icon: 'build/icon.png',
+      maintainer: 'Mozi Team <support@mozi.dev>',
       target: DIR_ONLY
         ? [{ target: 'dir', arch: ['x64'] }]
         : [{ target: 'AppImage', arch: ['x64'] }, { target: 'deb', arch: ['x64'] }],
       artifactName: '${productName}-${version}-${arch}.${ext}',
       category: 'Development',
     },
+    deb: {
+      maintainer: 'Mozi Team <support@mozi.dev>',
+    },
+    homepage: 'https://gitee.com/JingRuirui/mozi-agent',
     npmRebuild: false,
     nodeGypRebuild: false,
     directories: {

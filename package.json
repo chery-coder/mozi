@@ -18,7 +18,13 @@
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
     "typecheck": "tsc -b --dry",
-    "clean": "turbo run clean && rimraf node_modules"
+    "clean": "turbo run clean && rimraf node_modules",
+    "release:desktop:win": "pnpm --filter @mozi/desktop run package",
+    "release:cli": "pnpm --filter mozi run bundle",
+    "release:prepare": "node scripts/prepare-release.mjs",
+    "release:cloud": "node scripts/release-codemagic.mjs",
+    "release:cloud:watch": "node scripts/release-codemagic.mjs --watch --upload-gitee",
+    "release:upload": "node scripts/upload-to-gitee-release.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

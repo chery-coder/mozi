@@ -1,0 +1,183 @@
+workflows:
+  desktop-macos:
+    name: Build macOS Desktop (DMG x64 & arm64)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - release
+      node: 20.18.0
+      xcode: latest
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Install pnpm & dependencies
+        script: |
+          corepack enable
+          corepack prepare pnpm@11.1.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Build monorepo packages
+        script: |
+          pnpm run build
+      - name: Package macOS Desktop (DMG)
+        script: |
+          node packages/desktop/scripts/package.mjs --mac
+      - name: Upload to Gitee Release
+        script: |
+          if [ -n "$GITEE_TOKEN" ]; then
+            node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
+          fi
+    artifacts:
+      - packages/desktop/release/*.dmg
+      - packages/desktop/release/*.zip
+
+  desktop-linux:
+    name: Build Linux Desktop (AppImage & deb)
+    max_build_duration: 60
+    instance_type: linux
+    environment:
+      groups:
+        - release
+      node: 20.18.0
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Install system dependencies
+        script: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools desktop-file-utils
+      - name: Install pnpm & dependencies
+        script: |
+          corepack enable
+          corepack prepare pnpm@11.1.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Build monorepo packages
+        script: |
+          pnpm run build
+      - name: Package Linux Desktop
+        script: |
+          node packages/desktop/scripts/package.mjs --linux
+      - name: Upload to Gitee Release
+        script: |
+          if [ -n "$GITEE_TOKEN" ]; then
+            node scripts/upload-to-gitee-release.mjs packages/desktop/release || true
+          fi
+    artifacts:
+      - packages/desktop/release/*.AppImage
+      - packages/desktop/release/*.deb
+
+  mobile-android:
+    name: Build Android Mobile (APK)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - release
+      node: 20.18.0
+      java: 17
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Install pnpm & dependencies
+        script: |
+          corepack enable
+          corepack prepare pnpm@11.1.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Build monorepo packages
+        script: |
+          pnpm run build
+      - name: Expo Prebuild Android
+        script: |
+          cd apps/mobile
+          npx expo prebuild --platform android --no-install
+      - name: Build Android Release APK
+        script: |
+          cd apps/mobile/android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Collect Android Artifacts
+        script: |
+          mkdir -p release-mobile/android
+          find apps/mobile/android/app/build/outputs/apk -name "*.apk" -exec cp {} release-mobile/android/ \;
+          ls -la release-mobile/android
+      - name: Upload to Gitee Release
+        script: |
+          if [ -n "$GITEE_TOKEN" ]; then
+            node scripts/upload-to-gitee-release.mjs release-mobile/android || true
+          fi
+    artifacts:
+      - release-mobile/android/*.apk
+      - apps/mobile/android/app/build/outputs/apk/**/*.apk
+
+  mobile-ios:
+    name: Build iOS Mobile (IPA / Archive)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - release
+      node: 20.18.0
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Install pnpm & dependencies
+        script: |
+          corepack enable
+          corepack prepare pnpm@11.1.2 --activate
+          pnpm install --frozen-lockfile
+      - name: Build monorepo packages
+        script: |
+          pnpm run build
+      - name: Expo Prebuild iOS & CocoaPods
+        script: |
+          cd apps/mobile
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+      - name: Build iOS Payload / Unsigned IPA
+        script: |
+          cd apps/mobile/ios
+          xcodebuild -workspace Mozi.xcworkspace \
+            -scheme Mozi \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$PWD/build/Mozi.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" || true
+          
+          mkdir -p "$PWD/build/Payload"
+          APP_PATH=$(find "$PWD/build/Mozi.xcarchive/Products/Applications" -name "*.app" 2>/dev/null | head -n 1)
+          if [ -d "$APP_PATH" ]; then
+            cp -r "$APP_PATH" "$PWD/build/Payload/"
+            cd "$PWD/build"
+            zip -qr Mozi-v0.1.0-ios.ipa Payload
+            mkdir -p ../../../release-mobile/ios
+            cp Mozi-v0.1.0-ios.ipa ../../../release-mobile/ios/
+          fi
+      - name: Upload to Gitee Release
+        script: |
+          if [ -n "$GITEE_TOKEN" ]; then
+            node scripts/upload-to-gitee-release.mjs release-mobile/ios || true
+          fi
+    artifacts:
+      - release-mobile/ios/*.ipa
+      - apps/mobile/ios/build/*.ipa
+      - apps/mobile/ios/build/**/*.xcarchive

@@ -1,0 +1,216 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+const CODEMAGIC_TOKEN = process.env.CODEMAGIC_TOKEN || 'NERnhVGcWRnWMj-Egfe-x-M_hRfE1PzwmgmK34lvBVY';
+const CODEMAGIC_APP_ID = process.env.CODEMAGIC_APP_ID || '6afe8fe0200e5156d0dc177f';
+const GITEE_TOKEN = process.env.GITEE_TOKEN || 'af3c16394cc78db4c95ff847a817dfff';
+const REPO_OWNER = 'JingRuirui';
+const REPO_NAME = 'mozi-agent';
+
+const ALL_WORKFLOWS = ['desktop-macos', 'desktop-linux', 'mobile-android', 'mobile-ios'];
+
+function computeSha256(filePath) {
+  const buf = fs.readFileSync(filePath);
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+async function requestCodemagic(endpoint, method = 'GET', body = null) {
+  const options = {
+    method,
+    headers: {
+      'x-auth-token': CODEMAGIC_TOKEN,
+      'Content-Type': 'application/json',
+    },
+  };
+  if (body) {
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(`https://api.codemagic.io${endpoint}`, options);
+  const text = await res.text();
+  try {
+    return { ok: res.ok, status: res.status, data: JSON.parse(text) };
+  } catch {
+    return { ok: res.ok, status: res.status, data: text };
+  }
+}
+
+async function triggerBuild(workflowId, branch = 'master', tag = null) {
+  const payload = {
+    appId: CODEMAGIC_APP_ID,
+    workflowId,
+  };
+  if (tag) {
+    payload.tag = tag;
+  } else {
+    payload.branch = branch;
+  }
+
+  const res = await requestCodemagic('/builds', 'POST', payload);
+  if (!res.ok) {
+    console.error(`❌ 触发工作流 [${workflowId}] 失败 (HTTP ${res.status}):`, res.data);
+    return null;
+  }
+  const buildId = res.data.buildId || res.data._id;
+  console.log(`🚀 已触发 [${workflowId}] -> Build ID: ${buildId}`);
+  return { workflowId, buildId, data: res.data };
+}
+
+async function getBuildStatus(buildId) {
+  const res = await requestCodemagic(`/builds/${buildId}`, 'GET');
+  if (!res.ok) return null;
+  return res.data.build;
+}
+
+async function downloadArtifact(artifact, outputDir) {
+  const filename = artifact.name || path.basename(artifact.url || 'artifact');
+  const targetPath = path.join(outputDir, filename);
+
+  let downloadUrl = artifact.url;
+  // 如果需要生成临时 public-url
+  if (artifact.secureFilename) {
+    const pubRes = await requestCodemagic(`/artifacts/${encodeURIComponent(artifact.secureFilename)}/public-url`, 'POST', {
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    });
+    if (pubRes.ok && pubRes.data?.url) {
+      downloadUrl = pubRes.data.url;
+    }
+  }
+
+  console.log(`⬇️ 正在下载产物: ${filename} ...`);
+  const res = await fetch(downloadUrl);
+  if (!res.ok) {
+    throw new Error(`下载 ${filename} 失败 (HTTP ${res.status})`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  fs.writeFileSync(targetPath, buffer);
+  console.log(`✅ 下载完成: ${filename} (${(buffer.length / 1024 / 1024).toFixed(2)} MB)`);
+  return targetPath;
+}
+
+async function uploadToGiteeRelease(filePath, tag) {
+  const filename = path.basename(filePath);
+  const fileBytes = fs.readFileSync(filePath);
+  const sha = computeSha256(filePath);
+
+  // 获取 Release
+  const relRes = await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/${tag}?access_token=${GITEE_TOKEN}`);
+  if (!relRes.ok) {
+    console.warn(`⚠️ 无法在 Gitee 找到对应 tag (${tag}) 的 Release`);
+    return;
+  }
+  const release = await relRes.json();
+  const releaseId = release.id;
+  const existingAssets = new Set((release.assets || []).map((a) => a.name));
+
+  if (!existingAssets.has(filename)) {
+    console.log(`⬆️ 上传至 Gitee Release: ${filename}...`);
+    const form = new FormData();
+    form.append('access_token', GITEE_TOKEN);
+    form.append('file', new Blob([fileBytes]), filename);
+    await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`, {
+      method: 'POST',
+      body: form,
+    });
+  } else {
+    console.log(`ℹ️ Gitee 已存在 ${filename}，跳过`);
+  }
+
+  // 上传 .sha256 校验文件
+  const shaFilename = `${filename}.sha256`;
+  if (!existingAssets.has(shaFilename)) {
+    console.log(`⬆️ 上传校验文件: ${shaFilename}...`);
+    const formSha = new FormData();
+    formSha.append('access_token', GITEE_TOKEN);
+    formSha.append('file', new Blob([`${sha}  ${filename}\n`]), shaFilename);
+    await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`, {
+      method: 'POST',
+      body: formSha,
+    });
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const isWatch = args.includes('--watch') || args.includes('--download');
+  const isUploadGitee = args.includes('--upload-gitee');
+
+  let branch = 'master';
+  let tag = null;
+
+  const branchIdx = args.indexOf('--branch');
+  if (branchIdx !== -1 && branchIdx + 1 < args.length) branch = args[branchIdx + 1];
+
+  const tagIdx = args.indexOf('--tag');
+  if (tagIdx !== -1 && tagIdx + 1 < args.length) tag = args[tagIdx + 1];
+
+  let selectedWorkflows = ALL_WORKFLOWS;
+  const wfIdx = args.indexOf('--workflows');
+  if (wfIdx !== -1 && wfIdx + 1 < args.length) {
+    selectedWorkflows = args[wfIdx + 1].split(',').map((s) => s.trim());
+  }
+
+  console.log(`=======================================================`);
+  console.log(`🚀 Mozi Codemagic 多平台自动化云构建发布系统`);
+  console.log(`   Codemagic App: ${CODEMAGIC_APP_ID}`);
+  console.log(`   目标分支/标签: ${tag ? `Tag: ${tag}` : `Branch: ${branch}`}`);
+  console.log(`   选定工作流: ${selectedWorkflows.join(', ')}`);
+  console.log(`=======================================================\n`);
+
+  const activeBuilds = [];
+  for (const wf of selectedWorkflows) {
+    const res = await triggerBuild(wf, branch, tag);
+    if (res) activeBuilds.push(res);
+  }
+
+  if (!isWatch) {
+    console.log('\n💡 提示: 已成功派发所有云端构建任务！');
+    console.log('   您可以在 Codemagic 控制台查看进度: https://codemagic.io/apps');
+    console.log('   若需实时轮询等待并自动下载/上传至 Gitee，请使用: node scripts/release-codemagic.mjs --watch --upload-gitee');
+    return;
+  }
+
+  console.log('\n⏳ 开始实时监控云端构建进度...\n');
+  const outputDir = path.resolve('release-assets', 'cloud-builds');
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  const completed = new Set();
+  while (completed.size < activeBuilds.length) {
+    for (const b of activeBuilds) {
+      if (completed.has(b.buildId)) continue;
+      const status = await getBuildStatus(b.buildId);
+      if (!status) continue;
+
+      const state = status.status;
+      console.log(`[${new Date().toLocaleTimeString()}] ${b.workflowId} (${b.buildId}): ${state}`);
+
+      if (state === 'finished') {
+        console.log(`\n🎉 [${b.workflowId}] 构建成功！`);
+        completed.add(b.buildId);
+
+        const artifacts = status.artifacts || [];
+        for (const art of artifacts) {
+          const downloadedPath = await downloadArtifact(art, outputDir);
+          if (isUploadGitee && tag) {
+            await uploadToGiteeRelease(downloadedPath, tag);
+          }
+        }
+      } else if (state === 'failed' || state === 'canceled') {
+        console.error(`\n❌ [${b.workflowId}] 构建终止: ${state}`);
+        completed.add(b.buildId);
+      }
+    }
+
+    if (completed.size < activeBuilds.length) {
+      await new Promise((r) => setTimeout(r, 20000));
+    }
+  }
+
+  console.log('\n🏁 所有指定工作流已执行完毕！');
+}
+
+main().catch((err) => {
+  console.error('执行异常:', err);
+  process.exit(1);
+});

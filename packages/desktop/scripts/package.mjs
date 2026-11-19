@@ -364,7 +364,7 @@ async function runLinuxBuilder(eb, stageDir, buildConfig, platformFiles) {
       icon: 'build/icon.png',
       target: DIR_ONLY
         ? [{ target: 'dir', arch: ['x64'] }]
-        : [{ target: 'AppImage', arch: ['x64'] }],
+        : [{ target: 'AppImage', arch: ['x64'] }, { target: 'deb', arch: ['x64'] }],
       artifactName: '${productName}-${version}-${arch}.${ext}',
       category: 'Development',
     },
@@ -378,7 +378,7 @@ async function runLinuxBuilder(eb, stageDir, buildConfig, platformFiles) {
 
   const targets = DIR_ONLY
     ? eb.Platform.LINUX.createTarget('dir', eb.Arch.x64)
-    : eb.Platform.LINUX.createTarget(['AppImage'], eb.Arch.x64);
+    : eb.Platform.LINUX.createTarget(['AppImage', 'deb'], eb.Arch.x64);
 
   await eb.build({
     projectDir: stageDir,
@@ -393,7 +393,7 @@ function report() {
   if (!fs.existsSync(RELEASE_DIR)) return;
   for (const entry of fs.readdirSync(RELEASE_DIR)) {
     const full = path.join(RELEASE_DIR, entry);
-    if (fs.statSync(full).isFile() && /\.(exe|dmg|AppImage)$/i.test(entry)) {
+    if (fs.statSync(full).isFile() && /\.(exe|dmg|AppImage|deb)$/i.test(entry)) {
       log(`  ${entry}  (${(fs.statSync(full).size / 1024 / 1024).toFixed(1)} MB)`);
     }
   }

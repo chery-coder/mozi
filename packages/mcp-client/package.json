@@ -18,6 +18,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@mozi/shared": "workspace:*"
+    "@mozi/shared": "workspace:*",
+    "@mozi/tools": "workspace:*"
   }
 }

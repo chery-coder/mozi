@@ -26,4 +26,6 @@ export * from './imagegen.js';
 export * from './office-artifacts.js';
 export * from './computer-use.js';
 export * from './webmcp.js';
+export * from './code-intel.js';
+export * from './test-runner.js';
 

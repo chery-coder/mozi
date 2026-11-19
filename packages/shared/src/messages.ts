@@ -73,6 +73,7 @@ export interface ToolResult {
     sandboxNote?: string;
     /** task 工具：子会话 id（M12 §12.4），供主模型按需读取子日志。 */
     subSessionId?: string;
+    [key: string]: unknown;
   };
 }
 

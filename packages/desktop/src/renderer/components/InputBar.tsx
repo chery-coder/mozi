@@ -297,7 +297,7 @@ export function InputBar(props: InputBarProps): React.ReactElement {
   };
 
   return (
-    <div className="input-bar">
+    <footer className="input-bar input-dock">
       {/* 工作区提示条：新建任务未选文件夹时引导；已选择显示项目名 */}
       <div className={`workspace-chip${props.workspaceUnset ? ' warn' : ''}`}>
         {props.workspaceUnset ? (
@@ -349,7 +349,7 @@ export function InputBar(props: InputBarProps): React.ReactElement {
         <Lightbox src={preview} alt={t('chat.screenshot.hint')} onClose={() => setPreview(null)} />
       ) : null}
 
-      <div className="input-row input-row-wrap">
+      <div className="input-box-wrapper">
         {/* @ 引用弹层：绝对定位于输入栏上方 */}
         {mention ? (
           <div className="mention-pop" role="listbox" aria-label={t('chat.mention.title')}>
@@ -424,27 +424,11 @@ export function InputBar(props: InputBarProps): React.ReactElement {
           </div>
         ) : null}
 
-
-
-        <PlusMenu
-          workspaceLabel={props.workspaceLabel}
-          planMode={props.planMode}
-          onTogglePlan={() => props.onPlanModeChange(!props.planMode)}
-          onPickWorkspace={props.onPickWorkspace}
-          onInsertMention={insertAtMention}
-          skills={props.skills}
-          selectedSkills={props.selectedSkills}
-          onToggleSkill={props.onToggleSkill}
-          mcpServers={props.mcpServers}
-          selectedMcp={props.selectedMcp}
-          onToggleMcp={props.onToggleMcp}
-        />
-
         <textarea
           ref={inputRef}
-          rows={1}
+          rows={2}
           className="input-textarea"
-          placeholder={t('chat.input.placeholder')}
+          placeholder="描述你的工程任务、提问代码库，或通过 @ 引用上下文..."
           value={props.input}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
             caretRef.current = e.target.selectionStart ?? e.target.value.length;
@@ -452,7 +436,6 @@ export function InputBar(props: InputBarProps): React.ReactElement {
             syncMention(e.target.value, caretRef.current);
           }}
           onKeyUp={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            // 方向键移动光标也要重新检测（onchange 不触发）。
             if (
               e.key === 'ArrowLeft' ||
               e.key === 'ArrowRight' ||
@@ -465,46 +448,85 @@ export function InputBar(props: InputBarProps): React.ReactElement {
           }}
           onKeyDown={onKeyDown}
           onBlur={() => {
-            // 延迟关闭：给 onMouseDown 插入留出时间。
             setTimeout(() => setMention(null), 120);
           }}
         />
 
-        <PermissionMenu mode={props.policyMode} onSelect={props.onPolicyModeChange} />
+        <div className="input-footer">
+          <div className="action-tools">
+            <PlusMenu
+              workspaceLabel={props.workspaceLabel}
+              planMode={props.planMode}
+              onTogglePlan={() => props.onPlanModeChange(!props.planMode)}
+              onPickWorkspace={props.onPickWorkspace}
+              onInsertMention={insertAtMention}
+              skills={props.skills}
+              selectedSkills={props.selectedSkills}
+              onToggleSkill={props.onToggleSkill}
+              mcpServers={props.mcpServers}
+              selectedMcp={props.selectedMcp}
+              onToggleMcp={props.onToggleMcp}
+            />
 
-        {props.planMode ? (
-          <button
-            type="button"
-            className="plan-badge"
-            title={t('chat.plan.badge.desc')}
-            onClick={() => props.onPlanModeChange(false)}
-          >
-            {t('chat.plan.badge')}
-          </button>
-        ) : null}
+            <button
+              type="button"
+              className="tool-chip"
+              onClick={() => insertAtMention()}
+              title="引用代码文件或上下文 (@)"
+            >
+              @ Context
+            </button>
 
-        {/* 发送 / 中止互斥展示：空闲（无运行中的任务）只显示发送，
-            任务进行中（running / pending_approval / 中止进行中）只显示中止。 */}
-        {props.canAbort || props.aborting ? null : (
-          <button
-            className="btn-send"
-            onClick={() => {
-              if (props.input.trim()) send();
-            }}
-          >
-            {t('chat.send')}
-          </button>
-        )}
-        {props.canAbort || props.aborting ? (
-          <button
-            className="btn-abort"
-            disabled={props.aborting || !props.canAbort}
-            title={props.canAbort ? t('chat.abort') : t('chat.abort.idleHint')}
-            onClick={() => props.abort()}
-          >
-            {props.aborting ? t('chat.abort.pending') : t('chat.abort')}
-          </button>
-        ) : null}
+            <button
+              type="button"
+              className="tool-chip"
+              onClick={() => props.setInput(props.input ? `${props.input} /` : '/')}
+              title="命令菜单 (/)"
+            >
+              / Slash
+            </button>
+
+            <PermissionMenu mode={props.policyMode} onSelect={props.onPolicyModeChange} />
+
+            {props.planMode ? (
+              <button
+                type="button"
+                className="tool-chip"
+                style={{ color: 'var(--warning)', borderColor: 'var(--warning-border)' }}
+                title={t('chat.plan.badge.desc')}
+                onClick={() => props.onPlanModeChange(false)}
+              >
+                ● 计划模式
+              </button>
+            ) : null}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="kbd-badge">↵ Submit</span>
+
+            {/* 发送 / 中止互斥展示 */}
+            {props.canAbort || props.aborting ? null : (
+              <button
+                className="btn-send"
+                onClick={() => {
+                  if (props.input.trim()) send();
+                }}
+              >
+                {t('chat.send')}
+              </button>
+            )}
+            {props.canAbort || props.aborting ? (
+              <button
+                className="btn-abort"
+                disabled={props.aborting || !props.canAbort}
+                title={props.canAbort ? t('chat.abort') : t('chat.abort.idleHint')}
+                onClick={() => props.abort()}
+              >
+                {props.aborting ? t('chat.abort.pending') : t('chat.abort')}
+              </button>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       {props.abortError ? (
@@ -519,6 +541,6 @@ export function InputBar(props: InputBarProps): React.ReactElement {
           </button>
         </div>
       ) : null}
-    </div>
+    </footer>
   );
 }

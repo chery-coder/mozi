@@ -68,11 +68,11 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
   };
 
   return (
-    <div className="approval-card">
+    <div className="approval-panel approval-card">
       <div className="approval-header">
         <span className="approval-icon">⚠</span>
-        {props.agentType ? <span className="agent-badge">子智能体 {props.agentType}</span> : null}
-        <span className="approval-title">需要批准：{props.toolName}</span>
+        {props.agentType ? <span className="agent-badge">Agent: {props.agentType}</span> : null}
+        <span className="approval-title">Approval Required: {props.toolName}</span>
       </div>
 
       {props.reason.kind === 'risk' ? <RiskSegments segments={props.reason.segments} /> : null}
@@ -86,33 +86,27 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
       ) : null}
 
       {hunks.length > 0 ? (
-        <div
-          style={{
-            marginTop: 12,
-            border: '1px solid var(--border)',
-            borderRadius: 'var(--radius-sm)',
-            overflow: 'hidden',
-          }}
-        >
+        <div className="diff-preview" style={{ padding: 0, overflow: 'hidden' }}>
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              borderBottom: '1px solid var(--border-light)',
+              borderBottom: '1px solid var(--border-subtle)',
               padding: '6px 12px',
-              fontSize: 12,
-              color: 'var(--text-2)',
+              fontSize: 11.5,
+              color: 'var(--tx-secondary)',
+              background: 'var(--bg-surface)',
             }}
           >
-            <span>Diff 审阅：{props.diff?.file}</span>
+            <span>Diff Review: {props.diff?.file}</span>
             <button
               style={{
                 background: 'none',
                 border: 'none',
-                color: 'var(--primary)',
+                color: 'var(--tx-primary)',
                 cursor: 'pointer',
-                fontSize: 12,
+                fontSize: 11,
                 textDecoration: 'underline',
               }}
               onClick={() =>
@@ -121,7 +115,7 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
                 )
               }
             >
-              {selectedHunks.size === hunks.length ? '全不选' : '全选'}
+              {selectedHunks.size === hunks.length ? 'Deselect All' : 'Select All'}
             </button>
           </div>
           <ul style={{ maxHeight: 256, overflowY: 'auto', listStyle: 'none' }}>
@@ -130,48 +124,51 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
                 key={h.id}
                 style={{
                   cursor: 'pointer',
-                  borderBottom: '1px solid var(--border-light)',
+                  borderBottom: '1px solid var(--border-subtle)',
                   padding: '6px 12px',
                   fontSize: 12,
                 }}
                 onClick={() => toggle(h.id)}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                   <input type="checkbox" readOnly checked={selectedHunks.has(h.id)} />
-                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-2)' }}>
+                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--tx-muted)', fontSize: 11 }}>
                     {h.id} · {h.kind} · L{h.oldRange.startLine}-{h.oldRange.endLine} → L
                     {h.newRange.startLine}-{h.newRange.endLine}
                   </span>
                 </div>
-                <pre
-                  style={{
-                    marginTop: 4,
-                    overflowX: 'auto',
-                    fontSize: 11,
-                    lineHeight: 1.4,
-                    fontFamily: 'var(--font-mono)',
-                  }}
-                >
+                <div style={{ paddingLeft: 20 }}>
                   {h.oldLines.map((l, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示，无重排，索引 key 稳定。
-                    <div key={`o${i}`} style={{ color: 'var(--danger)', opacity: 0.8 }}>
+                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示
+                    <div key={`o${i}`} className="diff-del">
                       - {l}
                     </div>
                   ))}
                   {h.newLines.map((l, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示，无重排，索引 key 稳定。
-                    <div key={`n${i}`} style={{ color: 'var(--success)', opacity: 0.8 }}>
+                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示
+                    <div key={`n${i}`} className="diff-add">
                       + {l}
                     </div>
                   ))}
-                </pre>
+                </div>
               </li>
             ))}
           </ul>
         </div>
       ) : null}
 
-      <div className="approval-actions" style={{ marginTop: 12 }}>
+      <div className="approval-actions">
+        <label className="checkbox-label" style={{ marginRight: 'auto' }}>
+          <input
+            type="checkbox"
+            checked={onceForSession}
+            onChange={(e) => setOnce(e.target.checked)}
+          />
+          Remember choice
+        </label>
+        <button className="btn-reject btn-deny" onClick={() => props.onResolve('deny')}>
+          Deny
+        </button>
         <button
           className="btn-approve"
           onClick={() =>
@@ -181,19 +178,8 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
             })
           }
         >
-          批准{hunks.length ? `（${selectedHunks.size} 个 hunk）` : ''}
+          Approve{hunks.length ? ` (${selectedHunks.size} hunks)` : ''}
         </button>
-        <button className="btn-deny" onClick={() => props.onResolve('deny')}>
-          拒绝
-        </button>
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={onceForSession}
-            onChange={(e) => setOnce(e.target.checked)}
-          />
-          本会话一律允许
-        </label>
       </div>
     </div>
   );

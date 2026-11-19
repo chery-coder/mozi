@@ -243,20 +243,21 @@ function UserMessage({ item }: { item: Extract<RenderItem, { kind: 'user' }> }):
   const timeStr = formatTime(item.ts);
 
   return (
-    <div className="msg msg-user">
-      <div className="msg-header">
-        <div className="msg-label">
-          <span className="msg-avatar">👤</span>
-          <span className="msg-name">用户</span>
+    <div className="message-node user">
+      <div className="bubble msg msg-user">
+        <div className="msg-header">
+          <div className="msg-label">
+            <span className="msg-name">User</span>
+          </div>
+          <div className="msg-meta-right">
+            {timeStr ? <span className="msg-time">{timeStr}</span> : null}
+            <button className="msg-action-btn" onClick={handleCopy} title="复制提示词" type="button">
+              {copied ? '✓ Copied' : 'Copy'}
+            </button>
+          </div>
         </div>
-        <div className="msg-meta-right">
-          {timeStr ? <span className="msg-time">{timeStr}</span> : null}
-          <button className="msg-action-btn" onClick={handleCopy} title="复制提示词" type="button">
-            {copied ? '✓ 已复制' : '📋 复制'}
-          </button>
-        </div>
+        <div className="msg-text">{item.text}</div>
       </div>
-      <div className="msg-text">{item.text}</div>
     </div>
   );
 }
@@ -284,13 +285,13 @@ function ReasoningBox({
       <div className="reasoning-header" onClick={() => setExpanded(!expanded)}>
         <div className="reasoning-title">
           <span className="reasoning-arrow">{expanded ? '▼' : '▶'}</span>
-          <span>🧠 深度思考 / 推理过程</span>
-          <span className="reasoning-count">({charCount} 字符)</span>
+          <span>Thinking Process</span>
+          <span className="reasoning-count">({charCount} chars)</span>
         </div>
         <div className="reasoning-actions">
           {timeStr ? <span className="reasoning-time">{timeStr}</span> : null}
           <button className="reasoning-copy-btn" onClick={handleCopy} type="button">
-            {copied ? '✓ 已复制' : '📋 复制'}
+            {copied ? '✓ Copied' : 'Copy'}
           </button>
         </div>
       </div>
@@ -328,7 +329,7 @@ function ToolCard({
   return (
     <div className={`tool-card ${item.state}`}>
       <div
-        className={`tool-header ${hasDetails ? 'clickable' : ''}`}
+        className={`tool-card-title tool-header ${hasDetails ? 'clickable' : ''}`}
         onClick={() => hasDetails && setExpanded(!expanded)}
       >
         <span className={`tool-icon ${item.state}`}>
@@ -350,7 +351,7 @@ function ToolCard({
         {item.durationMs != null ? (
           <span className="tool-duration">{item.durationMs}ms</span>
         ) : (
-          <span className="tool-duration">{item.state === 'running' ? '执行中...' : ''}</span>
+          <span className="tool-duration">{item.state === 'running' ? 'running...' : ''}</span>
         )}
         {hasDetails ? <span className="tool-expand-icon">{expanded ? '▲' : '▼'}</span> : null}
       </div>
@@ -358,13 +359,13 @@ function ToolCard({
       {item.summary && !expanded ? <div className="tool-summary">{item.summary}</div> : null}
 
       {expanded ? (
-        <div className="tool-details-body">
+        <div className="tool-card-body tool-details-body">
           {item.args != null ? (
             <div className="tool-args-section">
               <div className="tool-section-header">
-                <span>📌 调用参数 (Arguments)</span>
+                <span>Arguments</span>
                 <button className="tool-copy-btn" onClick={handleCopyArgs} type="button">
-                  {copied ? '✓ 已复制' : '📋 复制参数'}
+                  {copied ? '✓ Copied' : 'Copy'}
                 </button>
               </div>
               <pre className="tool-args-json">{JSON.stringify(item.args, null, 2)}</pre>
@@ -596,7 +597,7 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
   return (
     <div className="chat-view">
       <div className="chat-main">
-        <div className="chat-messages" ref={messagesRef} onScroll={onScroll}>
+        <div className="chat-messages timeline-stream" ref={messagesRef} onScroll={onScroll}>
           {view.items.map((item, i) => (
             <RenderRow
               key={item.id === 'update' ? `u-${i}` : `${item.id}-${i}`}
@@ -606,14 +607,13 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
           ))}
           {view.pendingApprovals.map((it) =>
             it.kind === 'approval' ? (
-              <div key={it.id} className="approval-card">
-                <ApprovalCard
-                  {...(it.agentType ? { agentType: it.agentType } : {})}
-                  toolName={it.call.name}
-                  reason={it.reason as ApprovalCardProps['reason']}
-                  onResolve={(decision, opts) => props.onResolveApproval(it.callId, decision, opts)}
-                />
-              </div>
+              <ApprovalCard
+                key={it.id}
+                {...(it.agentType ? { agentType: it.agentType } : {})}
+                toolName={it.call.name}
+                reason={it.reason as ApprovalCardProps['reason']}
+                onResolve={(decision, opts) => props.onResolveApproval(it.callId, decision, opts)}
+              />
             ) : null,
           )}
           {view.subagents.length > 0 ? (

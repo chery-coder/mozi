@@ -6,3 +6,8 @@ export * from './config.js';
 export * from './glob.js';
 export * from './sandbox.js';
 export * from './cost-warnings.js';
+export * from './code-intel-types.js';
+export * from './test-types.js';
+export * from './skill-types.js';
+export * from './workflow-types.js';
+export * from './companion-types.js';

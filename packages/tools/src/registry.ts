@@ -3,6 +3,7 @@
  */
 import type { ToolCall } from '@mozi/shared';
 import { browserTool } from './browser.js';
+import { codeOutlineTool, lspDefinitionTool, lspHoverTypeTool, lspReferencesTool } from './code-intel.js';
 import { editFileTool } from './edit-file.js';
 import { gitTool } from './git.js';
 import { globTool } from './glob.js';
@@ -14,6 +15,7 @@ import { readFileTool } from './read.js';
 import { screenshotTool } from './screenshot.js';
 import { shellTool } from './shell.js';
 import { taskTool } from './task.js';
+import { runTestsTool } from './test-runner.js';
 import { todoListTool } from './todo-list.js';
 import type { AgentTool, ToolContext } from './types.js';
 import { toolSchema } from './types.js';
@@ -95,6 +97,11 @@ export function builtinTools(): AgentTool[] {
     screenshotTool,
     gitTool,
     browserTool,
+    codeOutlineTool,
+    lspDefinitionTool,
+    lspReferencesTool,
+    lspHoverTypeTool,
+    runTestsTool,
   ] as unknown as AgentTool[];
 }
 

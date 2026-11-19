@@ -174,11 +174,11 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
 
   const stateBadge = (state: SessionState): { label: string; cls: string } => {
     const map: Record<SessionState, { label: string; cls: string }> = {
-      idle: { label: t('status.idle'), cls: 'badge-idle' },
-      running: { label: t('status.running'), cls: 'badge-running' },
-      pending_approval: { label: t('status.pending_approval'), cls: 'badge-pending' },
-      completed: { label: t('status.completed'), cls: 'badge-completed' },
-      failed: { label: t('status.failed'), cls: 'badge-failed' },
+      idle: { label: 'IDLE', cls: 'pill-idle' },
+      running: { label: 'RUNNING', cls: 'pill-running' },
+      pending_approval: { label: 'PENDING', cls: 'badge-pending' },
+      completed: { label: 'DONE', cls: 'badge-completed' },
+      failed: { label: 'FAILED', cls: 'badge-failed' },
     };
     return map[state] ?? map.idle;
   };
@@ -205,12 +205,12 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <div className="logo">
-          <div className="logo-icon">M</div>
-          <span>{t('app.name')}</span>
+        <div className="brand">
+          <div className="brand-icon">M</div>
+          <span>Mozi Studio</span>
         </div>
-        <button className="btn-new" onClick={props.onNew}>
-          {t('app.new')}
+        <button className="btn-new-task" onClick={props.onNew}>
+          + New
         </button>
       </div>
 
@@ -227,11 +227,9 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
         ))}
       </nav>
 
-      <div className="pinned-section">
-        <div className="pinned-header">{t('sidebar.pinned')} (0)</div>
-      </div>
-
       <div className="session-list">
+        <div className="session-group-title">Active Projects</div>
+
         {groups.map((group) => {
           const isCollapsed = collapsed.has(group.project);
           const hasActive = group.sessions.some((s) => s.id === props.activeSessionId);
@@ -253,16 +251,24 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
                   return (
                     <div
                       key={s.id}
-                      className={`session-item ${active ? 'active' : ''}`}
+                      className={`session-card session-item ${active ? 'active' : ''}`}
                       onClick={() => props.onSelect(s.id)}
                     >
-                      <div className="session-item-top">
-                        <span className="session-name">{s.model ?? s.id.slice(0, 12)}</span>
-                        <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                      <div className="session-card-header session-item-top">
+                        <span className="session-title session-name">
+                          {s.project ? `${s.project} - ` : ''}
+                          {s.model ?? s.id.slice(0, 12)}
+                        </span>
+                        <span className={`pill-status badge ${badge.cls}`}>{badge.label}</span>
                       </div>
                       <div className="session-meta">
                         <span>{s.updatedAt?.slice(0, 16).replace('T', ' ') ?? '-'}</span>
-                        {s.usage ? <span>{s.usage.totalTokens} tok</span> : null}
+                        {s.usage ? (
+                          <>
+                            <span>•</span>
+                            <span>{s.usage.totalTokens} tok</span>
+                          </>
+                        ) : null}
                         <div className="session-actions">
                           <button
                             title="fork"

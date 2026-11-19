@@ -39,18 +39,22 @@ export function TokenCounter(props: TokenCounterProps): React.ReactElement | nul
       : 'var(--success)';
 
   return (
-    <span className="token-display">
+    <div className="token-stats-bar token-display">
       {running ? <span className="status-dot running" /> : null}
-      <span className="arrow-up" title={`input tokens: ${usage.inputTokens}`}>
-        ↑{fmt(usage.inputTokens)}
-      </span>
-      <span className="arrow-down" title={`output tokens: ${usage.outputTokens}`}>
-        ↓{fmt(usage.outputTokens)}
-      </span>
-      {usage.totalTokens > 0 ? <span title="total tokens">Σ{fmt(usage.totalTokens)}</span> : null}
+      <div className="token-item" title={`Input Tokens: ${usage.inputTokens}`}>
+        In: <span>{fmt(usage.inputTokens)}</span>
+      </div>
+      <div className="token-item" title={`Output Tokens: ${usage.outputTokens}`}>
+        Out: <span>{fmt(usage.outputTokens)}</span>
+      </div>
+      {usage.totalTokens > 0 ? (
+        <div className="token-item" title={`Total Tokens: ${usage.totalTokens}`}>
+          Total: <span>{fmt(usage.totalTokens)}</span>
+        </div>
+      ) : null}
       {cost > 0 ? (
-        <span
-          className={`cost ${overLimit ? '' : ''}`}
+        <div
+          className="token-item"
           style={
             overLimit
               ? { fontWeight: 600, color: 'var(--danger)' }
@@ -58,10 +62,10 @@ export function TokenCounter(props: TokenCounterProps): React.ReactElement | nul
                 ? { color: 'var(--warning)' }
                 : {}
           }
-          title={`cost: $${cost.toFixed(4)} / limit: $${(costLimitUsd ?? 0).toFixed(4)}`}
+          title={`Cost: $${cost.toFixed(4)} / limit: $${(costLimitUsd ?? 0).toFixed(4)}`}
         >
-          ${cost.toFixed(cost < 0.01 ? 4 : 2)}
-        </span>
+          Cost: <span>${cost.toFixed(cost < 0.01 ? 4 : 2)}</span>
+        </div>
       ) : null}
       {showCostBar ? (
         <span className="cost-bar" title={`成本 ${costPercent.toFixed(0)}%`}>
@@ -71,6 +75,6 @@ export function TokenCounter(props: TokenCounterProps): React.ReactElement | nul
           />
         </span>
       ) : null}
-    </span>
+    </div>
   );
 }

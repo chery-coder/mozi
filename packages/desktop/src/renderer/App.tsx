@@ -604,28 +604,51 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
         onFork={(id) => void api.invoke('session:fork', { sessionId: id }).then(refresh)}
       />
 
-      <main className="main">
-        <header className="header">
-          {/* 工作模式 Switcher (Chat | Work) */}
-          <div className="mode-segmented-control">
-            <button
-              type="button"
-              onClick={() => setOpMode('chat')}
-              className={`mode-pill-btn mode-chat ${opMode === 'chat' ? 'active' : ''}`}
-              title={t('mode.chat.tooltip')}
-            >
-              Chat
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpMode('work')}
-              className={`mode-pill-btn mode-work ${opMode === 'work' ? 'active' : ''}`}
-              title={t('mode.work.tooltip')}
-            >
-              Work
-            </button>
-          </div>
+      <main className="main main-stage">
+        <header className="header top-bar">
+          {/* 左侧工作区上下文胶囊与模式切换 */}
+          <div className="current-context">
+            {activeSession?.workspace ? (
+              <div
+                className="context-badge"
+                title={`当前工作区: ${activeSession.workspace}`}
+                onClick={() => void pickWorkspaceForSession()}
+                style={{ cursor: 'pointer' }}
+              >
+                <span className="context-dot" />
+                <span>{activeSession.workspace.split(/[/\\]/).pop() || activeSession.workspace}</span>
+              </div>
+            ) : (
+              <div
+                className="context-badge"
+                onClick={() => void pickWorkspaceForSession()}
+                style={{ cursor: 'pointer' }}
+              >
+                <span className="context-dot" />
+                <span>mozi workspace</span>
+              </div>
+            )}
 
+            {/* 工作模式 Switcher (Chat | Work) */}
+            <div className="mode-segmented-control">
+              <button
+                type="button"
+                onClick={() => setOpMode('chat')}
+                className={`mode-pill-btn mode-chat ${opMode === 'chat' ? 'active' : ''}`}
+                title={t('mode.chat.tooltip')}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpMode('work')}
+                className={`mode-pill-btn mode-work ${opMode === 'work' ? 'active' : ''}`}
+                title={t('mode.work.tooltip')}
+              >
+                Work
+              </button>
+            </div>
+          </div>
 
           {showHeaderTabs ? (
             <div className="header-tabs">
@@ -646,7 +669,7 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
             <div className="model-selector">
               <Select
                 alignRight
-                style={{ minWidth: 200, maxWidth: 320 }}
+                style={{ minWidth: 180, maxWidth: 280 }}
                 value={model}
                 placeholder={t('chat.model.placeholder')}
                 options={modelSelectOptions}
@@ -654,11 +677,13 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
               />
             </div>
 
-            {/* 状态与 Token 计数器 */}
+            {/* 状态指示胶囊 */}
             <div className="status-chip">
               <span className={`status-dot ${activeStateString}`} />
               <span>{t(`status.${activeStateString}`) || activeStateString}</span>
             </div>
+
+            {/* Token 统计条 */}
             <TokenCounter
               {...(activeUsage ? { usage: activeUsage } : {})}
               running={activeStateString === 'running'}

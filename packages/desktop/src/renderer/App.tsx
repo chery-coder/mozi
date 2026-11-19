@@ -21,6 +21,7 @@ import { AnnotationOverlay } from './components/AnnotationOverlay.js';
 import { type BrowserCaptureFn, BrowserPanel } from './components/BrowserPanel.js';
 import { Dashboard } from './components/Dashboard.js';
 import { InputBar } from './components/InputBar.js';
+import { MobilePanel } from './components/MobilePanel.js';
 import { PluginPanel } from './components/PluginPanel.js';
 import { PullRequestPanel } from './components/PullRequestPanel.js';
 import { QueuePanel } from './components/QueuePanel.js';
@@ -1021,6 +1022,7 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
               }}
             />
           ) : null}
+          {nav === 'mobile' ? <MobilePanel /> : null}
           {nav === 'dashboard' ? <Dashboard stats={stats} /> : null}
           {nav === 'settings' ? (
             <SettingsPanel

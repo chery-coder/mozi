@@ -43,7 +43,10 @@ import type { AgentService } from './agent-service.js';
 import type { BrowserRegistry } from './browser-registry.js';
 import type { BrowserService } from './browser-service.js';
 import type { DiffReviewService } from './diff-service.js';
+import { AppConnector } from './app-connector.js';
+import { CanvasService } from './canvas-service.js';
 import type { McpManager } from './mcp-manager.js';
+import type { RemoteGatewayServer } from './remote-gateway.js';
 import type { SettingsStore } from './settings-store.js';
 import { listSkills } from './skill-scanner.js';
 import type { TaskSchedulerHost } from './tasks-host.js';
@@ -86,6 +89,8 @@ export interface IpcBridgeDeps {
   recipientId?: string;
   /** provider 设置变更后的回调（主进程重建 ProviderRegistry 用）。 */
   onProvidersChanged?: () => void;
+  /** 移动端互联网关服务（M4.75 / M14 远程配对与双向推送）。 */
+  remoteGateway?: RemoteGatewayServer;
 }
 
 /** 屏幕截图结果：`base64` 为不带 data: 前缀的 PNG；`width/height` 为真实像素尺寸（标注坐标依赖）。 */
@@ -854,6 +859,66 @@ export class IpcBridge {
         };
       }
     });
+
+    const canvasService = new CanvasService();
+
+    channel.handle('companion:getActiveApp', () => {
+      return AppConnector.getActiveApp();
+    });
+
+    channel.handle('canvas:get', (req) => {
+      return canvasService.get(req.sessionId);
+    });
+
+    channel.handle('canvas:update', (req) => {
+      return canvasService.update(req.sessionId, req.content, req.patchDescription);
+    });
+
+    channel.handle('voice:start', () => {
+      return { ok: true };
+    });
+
+    channel.handle('voice:stop', () => {
+      return { ok: true };
+    });
+
+    // ── 移动端互联网关（M4.75 / M14 远程配对、设备管理与状态）─────────
+    const gw = this.deps.remoteGateway;
+    channel.handle('remote:status', () =>
+      gw
+        ? gw.getStatus()
+        : {
+            enabled: false,
+            port: 8787,
+            urls: [],
+            pairingCode: '',
+            codeExpiresAt: 0,
+            devices: [],
+            connectedClients: 0,
+          },
+    );
+    channel.handle('remote:newPairingCode', () =>
+      gw ? gw.refreshPairingCode() : { code: '000000', ttlMs: 0, expiresAt: 0 },
+    );
+    channel.handle('remote:toggle', async (req) => {
+      if (!gw) {
+        return {
+          enabled: false,
+          port: 8787,
+          urls: [],
+          pairingCode: '',
+          codeExpiresAt: 0,
+          devices: [],
+          connectedClients: 0,
+        };
+      }
+      if (req.enabled) await gw.start();
+      else await gw.stop();
+      return gw.getStatus();
+    });
+    channel.handle('remote:revokeDevice', (req) => ({
+      ok: gw ? gw.revokeDevice(req.deviceId) : false,
+    }));
   }
 
   /**
@@ -891,6 +956,16 @@ export class IpcBridge {
       this.deps.channel.send(channel, payload);
     } catch {
       /* 接收方已销毁：静默丢弃（窗口关闭 ≠ 会话销毁） */
+    }
+    try {
+      if (channel === 'engine:event') {
+        const ev = payload as { sessionId: string; event: AgentEvent };
+        this.deps.remoteGateway?.broadcastEvent(ev.sessionId, ev.event);
+      } else {
+        this.deps.remoteGateway?.broadcastPush(channel, payload);
+      }
+    } catch {
+      /* 移动端广播异常隔离保护 */
     }
   }
 

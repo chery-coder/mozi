@@ -8,16 +8,30 @@
  *   - WebSocket（远程 / 移动端）
  */
 import type {
+  ActiveAppContext,
   AgentEvent,
   ApprovalReason,
+  CanvasDocument,
   PolicyMode,
   SessionConfig,
   TokenUsage,
   ToolCall,
 } from '@mozi/shared';
+import type { DeviceRecord } from './remote.js';
 
 /** 会话在宿主侧的运行状态（`session:status` 推送）。 */
 export type SessionState = 'idle' | 'running' | 'pending_approval' | 'completed' | 'failed';
+
+/** 远程网关状态（桌面端互联信息与已配对设备）。 */
+export interface RemoteGatewayStatus {
+  enabled: boolean;
+  port: number;
+  urls: string[];
+  pairingCode: string;
+  codeExpiresAt: number;
+  devices: DeviceRecord[];
+  connectedClients: number;
+}
 
 // ── invoke 请求（Renderer → Main，请求 / 应答）─────────────────────
 
@@ -458,6 +472,11 @@ export interface InvokeChannels {
     task?: ScheduleTaskInfo;
     error?: string;
   };
+  'companion:getActiveApp': () => ActiveAppContext;
+  'canvas:get': (req: { sessionId: string }) => CanvasDocument | null;
+  'canvas:update': (req: { sessionId: string; content: string; patchDescription?: string }) => CanvasDocument;
+  'voice:start': () => { ok: boolean };
+  'voice:stop': () => { ok: boolean };
   'schedule:delete': (req: { id: string }) => { ok: boolean; error?: string };
   'schedule:runNow': (req: { id: string }) => { ok: boolean; error?: string };
   // 排队队列（Prompt Queue）
@@ -486,6 +505,11 @@ export interface InvokeChannels {
     error?: string;
     ghMissing?: boolean;
   };
+  // 移动端互联网关（Remote Gateway）
+  'remote:status': () => RemoteGatewayStatus;
+  'remote:newPairingCode': () => { code: string; ttlMs: number; expiresAt: number };
+  'remote:toggle': (req: { enabled: boolean }) => RemoteGatewayStatus;
+  'remote:revokeDevice': (req: { deviceId: string }) => { ok: boolean };
 }
 
 export type InvokeChannel = keyof InvokeChannels;
@@ -504,6 +528,8 @@ export type SendChannelMap = {
   'updater:download-progress': { percent: number; bytesPerSecond?: number };
   /** 定时任务状态变化（TaskSchedulerHost.onTaskEvent → 渲染端重取 schedule:list）。 */
   'schedule:changed': Record<string, never>;
+  /** 移动端互联网关状态变更 */
+  'remote:changed': RemoteGatewayStatus;
 };
 
 export type SendChannel = keyof SendChannelMap;
@@ -556,6 +582,15 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'queue:remove',
   'queue:reorder',
   'pr:list',
+  'companion:getActiveApp',
+  'canvas:get',
+  'canvas:update',
+  'voice:start',
+  'voice:stop',
+  'remote:status',
+  'remote:newPairingCode',
+  'remote:toggle',
+  'remote:revokeDevice',
 ];
 
 export const SEND_CHANNELS: SendChannel[] = [
@@ -565,6 +600,7 @@ export const SEND_CHANNELS: SendChannel[] = [
   'updater:status',
   'updater:download-progress',
   'schedule:changed',
+  'remote:changed',
 ];
 
 // ── 传输适配器契约（三种传输同一语义，§14.3）──────────────────────

@@ -96,6 +96,19 @@ const Icons: Record<string, React.ReactElement> = {
       <path d="M8 1.5L3 4v5c0 3 2 5.5 5 6.5 3-1 5-3.5 5-6.5V4l-5-2.5z" strokeLinejoin="round" />
     </svg>
   ),
+  mobile: (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+    >
+      <rect x="3.5" y="1.5" width="9" height="13" rx="2" strokeLinejoin="round" />
+      <line x1="7" y1="11.5" x2="9" y2="11.5" strokeLinecap="round" />
+    </svg>
+  ),
   folder: (
     <svg
       width="13"
@@ -117,6 +130,7 @@ export type NavTab =
   | 'plugins'
   | 'skills'
   | 'security'
+  | 'mobile'
   | 'subagents'
   | 'dashboard'
   | 'settings';
@@ -173,6 +187,7 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
     { key: 'chat', label: t('nav.chat'), icon: 'chat' },
     { key: 'pulls', label: t('nav.pulls'), icon: 'pulls' },
     { key: 'schedule', label: t('nav.schedule'), icon: 'schedule' },
+    { key: 'mobile', label: t('nav.mobile'), icon: 'mobile' },
     { key: 'plugins', label: t('nav.plugins'), icon: 'plugins' },
     { key: 'skills', label: t('nav.skills'), icon: 'skills' },
     { key: 'security', label: t('nav.security'), icon: 'security' },

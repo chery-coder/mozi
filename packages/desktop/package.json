@@ -28,16 +28,18 @@
     "package:linux": "node scripts/package.mjs --linux"
   },
   "dependencies": {
-    "@mozi/shared": "workspace:*",
     "@mozi/core": "workspace:*",
     "@mozi/protocol": "workspace:*",
+    "@mozi/providers": "workspace:*",
+    "@mozi/shared": "workspace:*",
     "@mozi/tools": "workspace:*",
-    "@mozi/providers": "workspace:*"
+    "ws": "^8.23.0"
   },
   "optionalDependencies": {
     "electron": "^33.0.0"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.2",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.21.5",
     "react": "^18.3.1",
@@ -65,7 +67,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
@@ -86,7 +90,10 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}",
@@ -100,7 +107,9 @@
       "target": [
         {
           "target": "AppImage",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}",

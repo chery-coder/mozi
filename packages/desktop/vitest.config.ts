@@ -6,6 +6,11 @@ import { defineConfig } from 'vitest/config';
  * 测试只覆盖传输无关的主进程核心 + 渲染进程纯逻辑（store/render-item/diff 模型）。
  */
 export default defineConfig({
+  server: {
+    fs: {
+      allow: ['../..'],
+    },
+  },
   test: {
     include: ['src/__tests__/**/*.test.ts'],
     environment: 'node',

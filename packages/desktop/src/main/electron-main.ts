@@ -30,6 +30,7 @@ import {
 } from './electron-transport.js';
 import { IpcBridge, type ScreenCapturer } from './ipc-bridge.js';
 import { McpManager } from './mcp-manager.js';
+import { RemoteGatewayServer } from './remote-gateway.js';
 import { type SafeStorageLike, SettingsStore } from './settings-store.js';
 import { TaskSchedulerHost } from './tasks-host.js';
 
@@ -174,6 +175,7 @@ export interface BootedApp {
   settings: SettingsStore;
   diff: DiffReviewService;
   mcp: McpManager;
+  remoteGateway: RemoteGatewayServer;
   createWindow(sessionId?: string): ElectronBrowserWindow;
   shutdown(): Promise<void>;
 }
@@ -488,12 +490,28 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     return { ok: true, path: r.filePath };
   };
 
+  const remoteGateway = new RemoteGatewayServer({
+    service,
+    settings,
+    tasks: tasksHost,
+    userDataDir: userData,
+    onStateChange: () => {
+      try {
+        channel.send('remote:changed', remoteGateway.getStatus());
+      } catch {}
+    },
+  });
+  void remoteGateway.start().catch((err) => {
+    console.warn('[RemoteGateway] 启动失败:', err);
+  });
+
   bridge = new IpcBridge({
     service,
     settings,
     diff,
     mcp,
     channel,
+    remoteGateway,
     // provider 增删改后实时重建注册表（registry 实例不变，Map 原地更新，
     // 已创建会话的引擎引用同一实例，即刻生效）。
     onProvidersChanged: rebuildProviders,
@@ -611,6 +629,7 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
 
   const shutdown = async (): Promise<void> => {
     tasksHost.stop();
+    await remoteGateway.stop();
     await service.shutdown(10_000); // 全部会话 flush + abort（10s 上限）
   };
 
@@ -630,7 +649,7 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
   // 启动即创建托盘（切换到「关闭到托盘」后立即可见）；创建失败不阻塞。
   createTray();
   createWindow();
-  return { service, bridge, settings, diff, mcp, createWindow, shutdown };
+  return { service, bridge, settings, diff, mcp, remoteGateway, createWindow, shutdown };
 }
 
 // ── 供 diff 服务使用的简易文件读写（workspace 校验由上层负责）──
@@ -646,4 +665,4 @@ function AgentServiceWriteFile(file: string, content: string): void {
   fs.writeFileSync(file, content, 'utf8');
 }
 
-export { DiffReviewService, SettingsStore, McpManager, AgentService, IpcBridge, BrowserRegistry };
+export { DiffReviewService, SettingsStore, McpManager, AgentService, IpcBridge, BrowserRegistry, RemoteGatewayServer };

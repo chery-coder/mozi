@@ -371,10 +371,6 @@ async function runLinuxBuilder(eb, stageDir, buildConfig, platformFiles) {
       artifactName: '${productName}-${version}-${arch}.${ext}',
       category: 'Development',
     },
-    deb: {
-      maintainer: 'Mozi Team <support@mozi.dev>',
-    },
-    homepage: 'https://gitee.com/JingRuirui/mozi-agent',
     npmRebuild: false,
     nodeGypRebuild: false,
     directories: {

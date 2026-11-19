@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const CODEMAGIC_TOKEN = process.env.CODEMAGIC_TOKEN || 'NERnhVGcWRnWMj-Egfe-x-M_hRfE1PzwmgmK34lvBVY';
-const CODEMAGIC_APP_ID = process.env.CODEMAGIC_APP_ID || '6afe8fe0200e5156d0dc177f';
+const CODEMAGIC_APP_ID = process.env.CODEMAGIC_APP_ID || '6afe92adb522fee05196af49';
 const GITEE_TOKEN = process.env.GITEE_TOKEN || 'af3c16394cc78db4c95ff847a817dfff';
 const REPO_OWNER = 'JingRuirui';
 const REPO_NAME = 'mozi-agent';

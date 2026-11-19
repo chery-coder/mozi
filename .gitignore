@@ -29,6 +29,7 @@ benchmark/.work/
 apps/mobile/.expo/
 apps/desktop/release*/
 packages/desktop/release*/
+release-assets/
 *.dmg
 *.exe
 *.AppImage

@@ -105,11 +105,13 @@ workflows:
         script: |
           cd apps/mobile
           CI=1 npx expo prebuild --platform android --no-install
+          echo "android.kotlinVersion=1.9.25" >> android/gradle.properties
+          echo "kotlin.suppressVersionCheck=true" >> android/gradle.properties
       - name: Build Android Release APK
         script: |
           cd apps/mobile/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -PkotlinVersion=1.9.25
+          ./gradlew assembleRelease --no-daemon -Pandroid.kotlinVersion=1.9.25 -PkotlinVersion=1.9.25
       - name: Collect Android Artifacts
         script: |
           mkdir -p release-mobile/android

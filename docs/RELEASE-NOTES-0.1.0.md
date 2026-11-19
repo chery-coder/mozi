@@ -34,13 +34,17 @@ v0.1.0 是 Mozi 的首个里程碑版本，完成了从核心循环、三层策�
 
 ## 📦 二进制产物下载与校验 (Assets)
 
-| 文件名 | 适用平台 / 类型 | 说明 |
-| :--- | :--- | :--- |
-| `Mozi-Setup-0.1.0-x64.exe` | Windows (x64) | Mozi Studio 桌面端安装程序 |
-| `Mozi-Setup-0.1.0-x64.exe.sha256` | 校验文件 | SHA-256 完整性哈希校验 |
-| `mozi-cli-v0.1.0-all.zip` | 跨平台 (Node.js 20+) | Mozi CLI 命令行独立绿色分发包 |
-| `mozi-cli-v0.1.0-all.zip.sha256` | 校验文件 | SHA-256 完整性哈希校验 |
-| `SHA256SUMS.txt` | 汇总清单 | 全部发行产物的校验码合集 |
+| 文件名 | 适用平台 / 类型 | 说明 | 校验文件 |
+| :--- | :--- | :--- | :--- |
+| `Mozi-Setup-0.1.0-x64.exe` | Windows (x64) | Mozi Studio 桌面端安装程序 (NSIS) | `Mozi-Setup-0.1.0-x64.exe.sha256` |
+| `Mozi-0.1.0-arm64.dmg` | macOS (Apple Silicon M系列) | Mozi Studio macOS 磁盘镜像安装包 | `Mozi-0.1.0-arm64.dmg.sha256` |
+| `Mozi-0.1.0-x64.dmg` | macOS (Intel x86_64) | Mozi Studio macOS 磁盘镜像安装包 | `Mozi-0.1.0-x64.dmg.sha256` |
+| `Mozi-0.1.0-x64.AppImage` | Linux (x86_64 通用) | Mozi Studio Linux 免安装便携应用 | `Mozi-0.1.0-x64.AppImage.sha256` |
+| `Mozi-0.1.0-amd64.deb` | Linux (Debian / Ubuntu) | Mozi Studio Linux deb 安装包 | `Mozi-0.1.0-amd64.deb.sha256` |
+| `Mozi-v0.1.0-release.apk` | Android (Android 8.0+) | Mozi Mobile 移动端安装包 (APK) | `Mozi-v0.1.0-release.apk.sha256` |
+| `Mozi-v0.1.0-ios.ipa` | iOS (iOS 15.0+) | Mozi Mobile 移动端安装包 (IPA) | `Mozi-v0.1.0-ios.ipa.sha256` |
+| `mozi-cli-v0.1.0-all.zip` | 跨平台 (Node.js 20+) | Mozi CLI 命令行独立绿色分发包 | `mozi-cli-v0.1.0-all.zip.sha256` |
+| `SHA256SUMS.txt` | 汇总清单 | 全部发行产物的校验码合集 | - |
 
 ---
 

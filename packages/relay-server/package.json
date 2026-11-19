@@ -6,6 +6,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "mozi-relay": "./bin/mozi-relay.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -19,6 +22,10 @@
   },
   "dependencies": {
     "@mozi/shared": "workspace:*",
-    "@mozi/protocol": "workspace:*"
+    "@mozi/protocol": "workspace:*",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.12"
   }
 }

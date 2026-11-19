@@ -142,6 +142,16 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
 
+  packages/code-intel:
+    dependencies:
+      '@mozi/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.2)(lightningcss@1.27.0)(terser@5.51.2)
+
   packages/config:
     dependencies:
       '@mozi/shared':
@@ -189,7 +199,13 @@ importers:
       '@mozi/tools':
         specifier: workspace:*
         version: link:../tools
+      ws:
+        specifier: ^8.23.0
+        version: 8.23.0
     devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
       electron-builder:
         specifier: ^26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)
@@ -246,6 +262,13 @@ importers:
       '@mozi/shared':
         specifier: workspace:*
         version: link:../shared
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.0
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.5.12
+        version: 8.18.2
 
   packages/sandbox:
     dependencies:
@@ -255,11 +278,37 @@ importers:
 
   packages/shared: {}
 
-  packages/tools:
+  packages/skills:
     dependencies:
       '@mozi/shared':
         specifier: workspace:*
         version: link:../shared
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.2)(lightningcss@1.27.0)(terser@5.51.2)
+
+  packages/test-runner:
+    dependencies:
+      '@mozi/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.2)(lightningcss@1.27.0)(terser@5.51.2)
+
+  packages/tools:
+    dependencies:
+      '@mozi/code-intel':
+        specifier: workspace:*
+        version: link:../code-intel
+      '@mozi/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@mozi/test-runner':
+        specifier: workspace:*
+        version: link:../test-runner
 
   packages/tui:
     dependencies:
@@ -269,6 +318,16 @@ importers:
       '@mozi/shared':
         specifier: workspace:*
         version: link:../shared
+
+  packages/workflow:
+    dependencies:
+      '@mozi/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.2)(lightningcss@1.27.0)(terser@5.51.2)
 
   website:
     devDependencies:
@@ -1962,6 +2021,9 @@ packages:
 
   '@types/web-bluetooth@0.0.21':
     resolution: {integrity: sha512-oIQLCGWtcFZy2JW77j9k8nHzAOpqMHLQejDA48XXMWH6tjCQHz5RCFz1bzsmROyL6PUm+LLnUiI4BCn221inxA==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -5219,8 +5281,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.21.3:
-    resolution: {integrity: sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -6622,7 +6684,7 @@ snapshots:
       undici: 6.28.1
       unique-string: 2.0.0
       wrap-ansi: 7.0.0
-      ws: 8.21.3
+      ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - encoding
@@ -7498,6 +7560,10 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/web-bluetooth@0.0.21': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 22.20.2
 
   '@types/yargs-parser@21.0.3': {}
 
@@ -11146,7 +11212,7 @@ snapshots:
 
   ws@7.5.13: {}
 
-  ws@8.21.3: {}
+  ws@8.23.0: {}
 
   xcode@3.0.1:
     dependencies:

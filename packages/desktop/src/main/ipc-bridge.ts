@@ -895,6 +895,9 @@ export class IpcBridge {
             codeExpiresAt: 0,
             devices: [],
             connectedClients: 0,
+            nodeId: 'desktop-node',
+            mode: 'lan',
+            activeUrl: '',
           },
     );
     channel.handle('remote:newPairingCode', () =>
@@ -910,6 +913,9 @@ export class IpcBridge {
           codeExpiresAt: 0,
           devices: [],
           connectedClients: 0,
+          nodeId: 'desktop-node',
+          mode: 'lan',
+          activeUrl: '',
         };
       }
       if (req.enabled) await gw.start();
@@ -919,6 +925,54 @@ export class IpcBridge {
     channel.handle('remote:revokeDevice', (req) => ({
       ok: gw ? gw.revokeDevice(req.deviceId) : false,
     }));
+    channel.handle('remote:setMode', (req) => {
+      return gw
+        ? gw.setMode(req.mode)
+        : {
+            enabled: false,
+            port: 8787,
+            urls: [],
+            pairingCode: '',
+            codeExpiresAt: 0,
+            devices: [],
+            connectedClients: 0,
+            nodeId: 'desktop-node',
+            mode: req.mode,
+            activeUrl: '',
+          };
+    });
+    channel.handle('remote:setRelayConfig', (req) => {
+      return gw
+        ? gw.setRelayConfig(req.relayUrl, req.secret)
+        : {
+            enabled: false,
+            port: 8787,
+            urls: [],
+            pairingCode: '',
+            codeExpiresAt: 0,
+            devices: [],
+            connectedClients: 0,
+            nodeId: 'desktop-node',
+            mode: 'relay',
+            activeUrl: '',
+          };
+    });
+    channel.handle('remote:setCustomUrl', (req) => {
+      return gw
+        ? gw.setCustomUrl(req.customUrl)
+        : {
+            enabled: false,
+            port: 8787,
+            urls: [],
+            pairingCode: '',
+            codeExpiresAt: 0,
+            devices: [],
+            connectedClients: 0,
+            nodeId: 'desktop-node',
+            mode: 'custom',
+            activeUrl: req.customUrl,
+          };
+    });
   }
 
   /**
@@ -960,9 +1014,10 @@ export class IpcBridge {
     try {
       if (channel === 'engine:event') {
         const ev = payload as { sessionId: string; event: AgentEvent };
-        this.deps.remoteGateway?.broadcastEvent(ev.sessionId, ev.event);
-      } else {
-        this.deps.remoteGateway?.broadcastPush(channel, payload);
+        this.deps.remoteGateway?.broadcastEvent(ev);
+      } else if (channel === 'session:status') {
+        const st = payload as { sessionId: string; state: any; usage?: any };
+        this.deps.remoteGateway?.broadcastStatus(st);
       }
     } catch {
       /* 移动端广播异常隔离保护 */

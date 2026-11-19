@@ -145,6 +145,9 @@ export const ALLOWED_INVOKE: InvokeChannel[] = [
   'remote:newPairingCode',
   'remote:toggle',
   'remote:revokeDevice',
+  'remote:setMode',
+  'remote:setRelayConfig',
+  'remote:setCustomUrl',
 ];
 
 export const ALLOWED_SEND: SendChannel[] = [

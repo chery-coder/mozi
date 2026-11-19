@@ -112,7 +112,10 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.INVOKE_CHANNELS).toContain('remote:newPairingCode');
     expect(proto.INVOKE_CHANNELS).toContain('remote:toggle');
     expect(proto.INVOKE_CHANNELS).toContain('remote:revokeDevice');
-    expect(proto.INVOKE_CHANNELS.length).toBe(55);
+    expect(proto.INVOKE_CHANNELS).toContain('remote:setMode');
+    expect(proto.INVOKE_CHANNELS).toContain('remote:setRelayConfig');
+    expect(proto.INVOKE_CHANNELS).toContain('remote:setCustomUrl');
+    expect(proto.INVOKE_CHANNELS.length).toBe(58);
     // send 清单
     expect(proto.SEND_CHANNELS).toContain('engine:event');
     expect(proto.SEND_CHANNELS).toContain('session:status');

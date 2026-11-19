@@ -31,6 +31,12 @@ export interface RemoteGatewayStatus {
   codeExpiresAt: number;
   devices: DeviceRecord[];
   connectedClients: number;
+  nodeId: string;
+  mode: 'lan' | 'relay' | 'custom';
+  relayUrl?: string;
+  relayConnected?: boolean;
+  customUrl?: string;
+  activeUrl: string;
 }
 
 // ── invoke 请求（Renderer → Main，请求 / 应答）─────────────────────
@@ -510,6 +516,9 @@ export interface InvokeChannels {
   'remote:newPairingCode': () => { code: string; ttlMs: number; expiresAt: number };
   'remote:toggle': (req: { enabled: boolean }) => RemoteGatewayStatus;
   'remote:revokeDevice': (req: { deviceId: string }) => { ok: boolean };
+  'remote:setMode': (req: { mode: 'lan' | 'relay' | 'custom' }) => RemoteGatewayStatus;
+  'remote:setRelayConfig': (req: { relayUrl: string; secret?: string }) => RemoteGatewayStatus;
+  'remote:setCustomUrl': (req: { customUrl: string }) => RemoteGatewayStatus;
 }
 
 export type InvokeChannel = keyof InvokeChannels;
@@ -591,6 +600,9 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'remote:newPairingCode',
   'remote:toggle',
   'remote:revokeDevice',
+  'remote:setMode',
+  'remote:setRelayConfig',
+  'remote:setCustomUrl',
 ];
 
 export const SEND_CHANNELS: SendChannel[] = [

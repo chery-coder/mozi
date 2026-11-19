@@ -17,9 +17,8 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          corepack enable
-          corepack prepare pnpm@11.1.2 --activate
-          pnpm install --frozen-lockfile
+          npm install -g pnpm
+          pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build
@@ -38,7 +37,7 @@ workflows:
   desktop-linux:
     name: Build Linux Desktop (AppImage & deb)
     max_build_duration: 60
-    instance_type: linux
+    instance_type: mac_mini_m2
     environment:
       groups:
         - release
@@ -50,19 +49,14 @@ workflows:
         - pattern: 'v*'
           include: true
     scripts:
-      - name: Install system dependencies
-        script: |
-          sudo apt-get update
-          sudo apt-get install -y libarchive-tools desktop-file-utils
       - name: Install pnpm & dependencies
         script: |
-          corepack enable
-          corepack prepare pnpm@11.1.2 --activate
-          pnpm install --frozen-lockfile
+          npm install -g pnpm
+          pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build
-      - name: Package Linux Desktop
+      - name: Package Linux Desktop (AppImage & deb)
         script: |
           node packages/desktop/scripts/package.mjs --linux
       - name: Upload to Gitee Release
@@ -92,9 +86,8 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          corepack enable
-          corepack prepare pnpm@11.1.2 --activate
-          pnpm install --frozen-lockfile
+          npm install -g pnpm
+          pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build
@@ -140,9 +133,8 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          corepack enable
-          corepack prepare pnpm@11.1.2 --activate
-          pnpm install --frozen-lockfile
+          npm install -g pnpm
+          pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build

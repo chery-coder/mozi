@@ -109,7 +109,7 @@ workflows:
         script: |
           cd apps/mobile/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon -PkotlinVersion=1.9.25
       - name: Collect Android Artifacts
         script: |
           mkdir -p release-mobile/android

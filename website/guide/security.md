@@ -1,4 +1,4 @@
----
+﻿---
 AIGC:
   ContentProducer: '001191110102MAD55U9H0F10002'
   ContentPropagator: '001191110102MAD55U9H0F10002'
@@ -68,7 +68,7 @@ AIGC:
 
 ## 8. 漏洞报告
 
-见 [SECURITY.md](https://github.com/programmerguohuajing/mozi-agent/blob/master/SECURITY.md)。
+见 [SECURITY.md](https://github.com/CheryMark/mozi-agent/blob/master/SECURITY.md)。
 安全修复优先于一切功能迭代。
 
 > AI生成

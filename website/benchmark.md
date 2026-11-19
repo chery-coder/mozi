@@ -1,4 +1,4 @@
----
+﻿---
 AIGC:
   ContentProducer: '001191110102MAD55U9H0F10002'
   ContentPropagator: '001191110102MAD55U9H0F10002'
@@ -46,7 +46,7 @@ MOZI_BENCH_BASE_URL=... MOZI_BENCH_API_KEY=... MOZI_BENCH_MODEL=... \
 
 ## 最新结果
 
-见仓库 [`benchmark/results/`](https://github.com/programmerguohuajing/mozi-agent/tree/master/benchmark/results)。
+见仓库 [`benchmark/results/`](https://github.com/CheryMark/mozi-agent/tree/master/benchmark/results)。
 每日 CI 跑分累积后，此处将展示按模型分列的趋势数据。
 
 > AI生成

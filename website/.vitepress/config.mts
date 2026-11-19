@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitepress';
+﻿import { defineConfig } from 'vitepress';
 
 export default defineConfig({
   lang: 'zh-CN',
@@ -14,7 +14,7 @@ export default defineConfig({
       { text: '指南', link: '/guide/getting-started' },
       { text: 'API 参考', link: '/guide/api/engine' },
       { text: '评测', link: '/benchmark' },
-      { text: 'GitHub', link: 'https://github.com/programmerguohuajing/mozi-agent' },
+      { text: 'GitHub', link: 'https://github.com/CheryMark/mozi-agent' },
     ],
     sidebar: {
       '/guide/': [
@@ -47,8 +47,9 @@ export default defineConfig({
         },
       ],
     },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/programmerguohuajing/mozi-agent' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/CheryMark/mozi-agent' }],
     outline: { level: [2, 3] },
     search: { provider: 'local' },
   },
 });
+

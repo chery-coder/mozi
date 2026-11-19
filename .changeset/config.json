@@ -1,6 +1,6 @@
-{
+﻿{
   "$schema": "https://unpkg.com/@changesets/config/schema.json",
-  "changelog": ["@changesets/changelog-github", { "repo": "programmerguohuajing/mozi-agent" }],
+  "changelog": ["@changesets/changelog-github", { "repo": "CheryMark/mozi-agent" }],
   "commit": false,
   "fixed": [],
   "linked": [],
@@ -16,3 +16,4 @@
     "@mozi/website"
   ]
 }
+

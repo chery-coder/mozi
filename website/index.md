@@ -1,4 +1,4 @@
----
+﻿---
 hero:
   name: 墨子
   text: Mozi
@@ -12,7 +12,7 @@ hero:
       link: /guide/getting-started
     - theme: alt
       text: GitHub
-      link: https://github.com/programmerguohuajing/mozi-agent
+      link: https://github.com/CheryMark/mozi-agent
 
 features:
   - icon: 🧩

@@ -1,4 +1,4 @@
----
+﻿---
 AIGC:
   ContentProducer: '001191110102MAD55U9H0F10002'
   ContentPropagator: '001191110102MAD55U9H0F10002'
@@ -15,7 +15,7 @@ AIGC:
 
 ```bash
 # 从源码运行（当前阶段推荐）
-git clone https://github.com/programmerguohuajing/mozi-agent.git
+git clone https://github.com/CheryMark/mozi-agent.git
 cd mozi-agent
 pnpm install && pnpm build
 

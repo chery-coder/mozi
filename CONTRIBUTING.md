@@ -1,4 +1,4 @@
----
+﻿---
 AIGC:
   ContentProducer: '001191110102MAD55U9H0F10002'
   ContentPropagator: '001191110102MAD55U9H0F10002'
@@ -18,7 +18,7 @@ Thanks for your interest in contributing! 中文交流同样欢迎。
 环境要求：Node >= 20，pnpm >= 9。
 
 ```bash
-git clone https://github.com/programmerguohuajing/mozi-agent.git
+git clone https://github.com/CheryMark/mozi-agent.git
 cd mozi-agent
 pnpm install
 pnpm build        # 构建全部 workspace 包（依赖顺序由 turbo 编排）

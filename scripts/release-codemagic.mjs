@@ -16,23 +16,35 @@ function computeSha256(filePath) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-async function requestCodemagic(endpoint, method = 'GET', body = null) {
+async function requestCodemagic(endpoint, method = 'GET', body = null, retries = 3) {
   const options = {
     method,
     headers: {
       'x-auth-token': CODEMAGIC_TOKEN,
       'Content-Type': 'application/json',
     },
+    signal: AbortSignal.timeout(20000),
   };
   if (body) {
     options.body = JSON.stringify(body);
   }
-  const res = await fetch(`https://api.codemagic.io${endpoint}`, options);
-  const text = await res.text();
-  try {
-    return { ok: res.ok, status: res.status, data: JSON.parse(text) };
-  } catch {
-    return { ok: res.ok, status: res.status, data: text };
+
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      const url = endpoint.startsWith('http') ? endpoint : `https://api.codemagic.io${endpoint}`;
+      const res = await fetch(url, options);
+      const text = await res.text();
+      try {
+        return { ok: res.ok, status: res.status, data: JSON.parse(text) };
+      } catch {
+        return { ok: res.ok, status: res.status, data: text };
+      }
+    } catch (e) {
+      if (attempt === retries) {
+        return { ok: false, status: 0, data: e instanceof Error ? e.message : String(e) };
+      }
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
   }
 }
 
@@ -68,11 +80,14 @@ async function downloadArtifact(artifact, outputDir) {
   const targetPath = path.join(outputDir, filename);
 
   let downloadUrl = artifact.url;
-  // 如果需要生成临时 public-url
   if (artifact.secureFilename) {
-    const pubRes = await requestCodemagic(`/artifacts/${encodeURIComponent(artifact.secureFilename)}/public-url`, 'POST', {
-      expiresAt: Math.floor(Date.now() / 1000) + 3600,
-    });
+    const pubRes = await requestCodemagic(
+      `/artifacts/${encodeURIComponent(artifact.secureFilename)}/public-url`,
+      'POST',
+      {
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      },
+    );
     if (pubRes.ok && pubRes.data?.url) {
       downloadUrl = pubRes.data.url;
     }
@@ -94,8 +109,9 @@ async function uploadToGiteeRelease(filePath, tag) {
   const fileBytes = fs.readFileSync(filePath);
   const sha = computeSha256(filePath);
 
-  // 获取 Release
-  const relRes = await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/${tag}?access_token=${GITEE_TOKEN}`);
+  const relRes = await fetch(
+    `https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/${tag}?access_token=${GITEE_TOKEN}`,
+  );
   if (!relRes.ok) {
     console.warn(`⚠️ 无法在 Gitee 找到对应 tag (${tag}) 的 Release`);
     return;
@@ -109,10 +125,13 @@ async function uploadToGiteeRelease(filePath, tag) {
     const form = new FormData();
     form.append('access_token', GITEE_TOKEN);
     form.append('file', new Blob([fileBytes]), filename);
-    await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`, {
-      method: 'POST',
-      body: form,
-    });
+    await fetch(
+      `https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
   } else {
     console.log(`ℹ️ Gitee 已存在 ${filename}，跳过`);
   }
@@ -124,10 +143,13 @@ async function uploadToGiteeRelease(filePath, tag) {
     const formSha = new FormData();
     formSha.append('access_token', GITEE_TOKEN);
     formSha.append('file', new Blob([`${sha}  ${filename}\n`]), shaFilename);
-    await fetch(`https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`, {
-      method: 'POST',
-      body: formSha,
-    });
+    await fetch(
+      `https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`,
+      {
+        method: 'POST',
+        body: formSha,
+      },
+    );
   }
 }
 
@@ -167,15 +189,20 @@ async function main() {
   if (!isWatch) {
     console.log('\n💡 提示: 已成功派发所有云端构建任务！');
     console.log('   您可以在 Codemagic 控制台查看进度: https://codemagic.io/apps');
-    console.log('   若需实时轮询等待并自动下载/上传至 Gitee，请使用: node scripts/release-codemagic.mjs --watch --upload-gitee');
+    console.log(
+      '   若需实时轮询等待并自动下载/上传至 Gitee，请使用: node scripts/release-codemagic.mjs --watch --upload-gitee',
+    );
     return;
   }
 
-  console.log('\n⏳ 开始实时监控云端构建进度...\n');
+  console.log('\n⏳ 开始持续监听云端构建进度直至完成...\n');
   const outputDir = path.resolve('release-assets', 'cloud-builds');
   fs.mkdirSync(outputDir, { recursive: true });
 
   const completed = new Set();
+  const successful = new Set();
+  const failed = new Set();
+
   while (completed.size < activeBuilds.length) {
     for (const b of activeBuilds) {
       if (completed.has(b.buildId)) continue;
@@ -183,31 +210,68 @@ async function main() {
       if (!status) continue;
 
       const state = status.status;
-      console.log(`[${new Date().toLocaleTimeString()}] ${b.workflowId} (${b.buildId}): ${state}`);
+      const timeStr = new Date().toLocaleTimeString();
+      console.log(`[${timeStr}] 工作流 [${b.workflowId}] (${b.buildId}): ${state}`);
 
       if (state === 'finished') {
-        console.log(`\n🎉 [${b.workflowId}] 构建成功！`);
+        console.log(`\n🎉 [${b.workflowId}] 云构建成功！`);
         completed.add(b.buildId);
+        successful.add(b.buildId);
 
-        const artifacts = status.artifacts || [];
+        const artifacts = status.artefacts || status.artifacts || [];
+        console.log(`   产物数量: ${artifacts.length}`);
         for (const art of artifacts) {
-          const downloadedPath = await downloadArtifact(art, outputDir);
-          if (isUploadGitee && tag) {
-            await uploadToGiteeRelease(downloadedPath, tag);
+          try {
+            const downloadedPath = await downloadArtifact(art, outputDir);
+            if (isUploadGitee && tag) {
+              await uploadToGiteeRelease(downloadedPath, tag);
+            }
+          } catch (e) {
+            console.error(`   处理产物失败:`, e.message);
           }
         }
       } else if (state === 'failed' || state === 'canceled') {
-        console.error(`\n❌ [${b.workflowId}] 构建终止: ${state}`);
+        console.error(`\n❌ [${b.workflowId}] 构建终止: ${state} - ${status.message || ''}`);
         completed.add(b.buildId);
+        failed.add(b.buildId);
+
+        // 输出失败详细日志
+        for (const action of status.buildActions || []) {
+          if (action.status === 'failed') {
+            console.error(`   🚨 失败步骤: ${action.name}`);
+            for (const sub of action.subactions || []) {
+              if (sub.status === 'failed' && sub.logUrl) {
+                const logRes = await requestCodemagic(
+                  sub.logUrl.replace('https://api.codemagic.io', ''),
+                  'GET',
+                );
+                if (logRes.ok) {
+                  const lines = String(logRes.data).split('\n');
+                  console.error('   --- 日志末尾 20 行 ---');
+                  console.error(lines.slice(-20).join('\n'));
+                  console.error('   ----------------------');
+                }
+              }
+            }
+          }
+        }
       }
     }
 
     if (completed.size < activeBuilds.length) {
-      await new Promise((r) => setTimeout(r, 20000));
+      await new Promise((r) => setTimeout(r, 15000));
     }
   }
 
-  console.log('\n🏁 所有指定工作流已执行完毕！');
+  console.log('\n=======================================================');
+  console.log(`🏁 所有工作流构建监控结束！`);
+  console.log(`   成功: ${successful.size} / ${activeBuilds.length}`);
+  console.log(`   失败: ${failed.size} / ${activeBuilds.length}`);
+  console.log(`=======================================================`);
+
+  if (failed.size > 0) {
+    process.exit(1);
+  }
 }
 
 main().catch((err) => {

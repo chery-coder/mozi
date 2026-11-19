@@ -17,13 +17,18 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          npm install -g pnpm
+          corepack disable || true
+          rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
+          npm install -g pnpm@11.1.2 --force
+          export COREPACK_ENABLE_STRICT=0
+          pnpm --version
           pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build
       - name: Package macOS Desktop (DMG)
         script: |
+          export CSC_IDENTITY_AUTO_DISCOVERY=false
           node packages/desktop/scripts/package.mjs --mac
       - name: Upload to Gitee Release
         script: |
@@ -51,13 +56,18 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          npm install -g pnpm
+          corepack disable || true
+          rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
+          npm install -g pnpm@11.1.2 --force
+          export COREPACK_ENABLE_STRICT=0
+          pnpm --version
           pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
           pnpm run build
       - name: Package Linux Desktop (AppImage & deb)
         script: |
+          export CSC_IDENTITY_AUTO_DISCOVERY=false
           node packages/desktop/scripts/package.mjs --linux
       - name: Upload to Gitee Release
         script: |
@@ -86,7 +96,11 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          npm install -g pnpm
+          corepack disable || true
+          rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
+          npm install -g pnpm@11.1.2 --force
+          export COREPACK_ENABLE_STRICT=0
+          pnpm --version
           pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
@@ -94,7 +108,7 @@ workflows:
       - name: Expo Prebuild Android
         script: |
           cd apps/mobile
-          npx expo prebuild --platform android --no-install
+          CI=1 npx expo prebuild --platform android --no-install
       - name: Build Android Release APK
         script: |
           cd apps/mobile/android
@@ -133,7 +147,11 @@ workflows:
     scripts:
       - name: Install pnpm & dependencies
         script: |
-          npm install -g pnpm
+          corepack disable || true
+          rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
+          npm install -g pnpm@11.1.2 --force
+          export COREPACK_ENABLE_STRICT=0
+          pnpm --version
           pnpm install --no-frozen-lockfile
       - name: Build monorepo packages
         script: |
@@ -141,9 +159,9 @@ workflows:
       - name: Expo Prebuild iOS & CocoaPods
         script: |
           cd apps/mobile
-          npx expo prebuild --platform ios --no-install
+          CI=1 npx expo prebuild --platform ios --no-install
           cd ios
-          pod install
+          pod install --repo-update || pod install
       - name: Build iOS Payload / Unsigned IPA
         script: |
           cd apps/mobile/ios

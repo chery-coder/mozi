@@ -94,7 +94,11 @@ async function downloadArtifact(artifact, outputDir) {
   }
 
   console.log(`⬇️ 正在下载产物: ${filename} ...`);
-  const res = await fetch(downloadUrl);
+  const headers = {};
+  if (downloadUrl.includes('codemagic.io')) {
+    headers['x-auth-token'] = CODEMAGIC_TOKEN;
+  }
+  const res = await fetch(downloadUrl, { headers });
   if (!res.ok) {
     throw new Error(`下载 ${filename} 失败 (HTTP ${res.status})`);
   }
@@ -102,6 +106,35 @@ async function downloadArtifact(artifact, outputDir) {
   fs.writeFileSync(targetPath, buffer);
   console.log(`✅ 下载完成: ${filename} (${(buffer.length / 1024 / 1024).toFixed(2)} MB)`);
   return targetPath;
+}
+
+function extractIfBundle(downloadedPath, outputDir) {
+  if (downloadedPath.endsWith('.zip')) {
+    const extractDir = path.join(outputDir, path.basename(downloadedPath, '.zip') + '_extracted');
+    try {
+      fs.mkdirSync(extractDir, { recursive: true });
+      if (process.platform === 'win32') {
+        execFileSync('powershell', ['-NoProfile', '-Command', `Expand-Archive -Path '${downloadedPath}' -DestinationPath '${extractDir}' -Force`]);
+      } else {
+        execFileSync('unzip', ['-o', downloadedPath, '-d', extractDir]);
+      }
+      const found = [];
+      function walk(dir) {
+        for (const f of fs.readdirSync(dir)) {
+          const full = path.join(dir, f);
+          if (fs.statSync(full).isDirectory()) walk(full);
+          else if (/\.(dmg|appimage|deb|apk|ipa|exe|zip)$/i.test(f) && !f.endsWith('_artifacts.zip')) {
+            found.push(full);
+          }
+        }
+      }
+      walk(extractDir);
+      if (found.length > 0) return found;
+    } catch (e) {
+      console.warn('解压产物包失败，回退直接使用原文件:', e.message);
+    }
+  }
+  return [downloadedPath];
 }
 
 async function uploadToGiteeRelease(filePath, tag) {
@@ -223,8 +256,11 @@ async function main() {
         for (const art of artifacts) {
           try {
             const downloadedPath = await downloadArtifact(art, outputDir);
-            if (isUploadGitee && tag) {
-              await uploadToGiteeRelease(downloadedPath, tag);
+            const filesToUpload = extractIfBundle(downloadedPath, outputDir);
+            for (const f of filesToUpload) {
+              if (isUploadGitee && tag) {
+                await uploadToGiteeRelease(f, tag);
+              }
             }
           } catch (e) {
             console.error(`   处理产物失败:`, e.message);

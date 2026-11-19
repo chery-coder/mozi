@@ -208,6 +208,11 @@ const zh: Dict = {
   'skills.empty.title': '暂无技能',
   'skills.empty.hint': '点击「导入技能」添加自定义技能',
   'skills.empty.noMatch': '未找到匹配的技能',
+  'skills.category.builtin': '内置',
+  'skills.category.custom': '自定义',
+  'skills.category.imported': '已导入',
+  'mode.chat.tooltip': 'Chat 模式 (Alt+1): 即时问答、解释、搜索与材料总结',
+  'mode.work.tooltip': 'Work 模式 (Alt+2): 可委托、长流程工程任务与产物审阅',
   // Plugins
   'plugins.title': '插件管理',
   'plugins.subtitle': '内置工具 · MCP 服务 · 子智能体模板 — 管理智能体的全部能力来源',
@@ -523,6 +528,11 @@ const en: Dict = {
   'skills.empty.title': 'No skills yet',
   'skills.empty.hint': 'Click "Import skill" to add a custom skill',
   'skills.empty.noMatch': 'No matching skills',
+  'skills.category.builtin': 'Built-in',
+  'skills.category.custom': 'Custom',
+  'skills.category.imported': 'Imported',
+  'mode.chat.tooltip': 'Chat mode (Alt+1): Q&A, explanation, search, and summary',
+  'mode.work.tooltip': 'Work mode (Alt+2): Delegated engineering tasks and artifact review',
   // Plugins
   'plugins.title': 'Plugins',
   'plugins.subtitle': 'Built-in tools · MCP servers · sub-agent templates',

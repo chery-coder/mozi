@@ -2,8 +2,8 @@
  * 最小 React 类型声明（无重依赖策略）。
  *
  * 仓库未安装 react / @types/react（保持 `pnpm i` 干净）。渲染进程源码仍以标准
- * React API 编写；此处提供**仅供类型检查**的最小环境声明，运行时由真实 React 提供。
- * 安装真依赖后（`pnpm add react react-dom @types/react`）可从 tsconfig 移除本目录。
+ * React API 编写；此处提供 *仅供类型检查* 的最小环境声明，运行时由真实 React 提供。
+ * 安装真依赖后（`pnpm add react react-dom @types/react`）可以从 tsconfig 移除本目录。
  */
 declare namespace React {
   type ReactNode = unknown;
@@ -36,7 +36,10 @@ declare namespace React {
     key: string;
     shiftKey: boolean;
   }
-  interface MouseEvent<T = Element> extends SyntheticEvent<T> {}
+  interface MouseEvent<T = Element> extends SyntheticEvent<T> {
+    clientX: number;
+    clientY: number;
+  }
 
   interface HTMLAttributes<T = Element> {
     key?: Key;
@@ -80,14 +83,32 @@ declare module 'react' {
   export type MouseEvent<T> = React.MouseEvent<T>;
 
   export function useState<T>(initial: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void];
-  export function useEffect(effect: () => undefined | (() => void), deps?: unknown[]): void;
+  export function useEffect(effect: () => undefined | (() => void) | void, deps?: unknown[]): void;
   export function useMemo<T>(factory: () => T, deps: unknown[]): T;
+  export function useCallback<T extends (...args: any[]) => any>(callback: T, deps: unknown[]): T;
   export function useRef<T>(initial: T | null): React.RefObject<T>;
   export function createElement(
     type: unknown,
     props?: unknown,
     ...children: unknown[]
   ): ReactElement;
+
+  export interface Context<T> {
+    Provider: FC<{ value: T; children?: ReactNode }>;
+    Consumer: FC<{ children: (value: T) => ReactNode }>;
+    displayName?: string;
+  }
+  export function createContext<T>(defaultValue: T): Context<T>;
+  export function useContext<T>(context: Context<T>): T;
+
+  export class Component<P = Record<string, unknown>, S = Record<string, unknown>> {
+    props: P;
+    state: S;
+    setState(state: Partial<S> | ((prevState: S, props: P) => Partial<S> | null), callback?: () => void): void;
+    forceUpdate(callback?: () => void): void;
+    render(): ReactNode;
+    constructor(props: P);
+  }
 
   export interface FC<P = Record<string, unknown>> {
     (props: P): ReactElement | null;
@@ -128,9 +149,15 @@ declare namespace JSX {
     header: React.HTMLAttributes<HTMLElement>;
     main: React.HTMLAttributes<HTMLElement>;
     footer: React.HTMLAttributes<HTMLElement>;
+    nav: React.HTMLAttributes<HTMLElement>;
     h1: React.HTMLAttributes<HTMLHeadingElement>;
     h2: React.HTMLAttributes<HTMLHeadingElement>;
     h3: React.HTMLAttributes<HTMLHeadingElement>;
+    h4: React.HTMLAttributes<HTMLHeadingElement>;
+    h5: React.HTMLAttributes<HTMLHeadingElement>;
+    h6: React.HTMLAttributes<HTMLHeadingElement>;
+    b: React.HTMLAttributes<HTMLElement>;
+    i: React.HTMLAttributes<HTMLElement>;
     pre: React.HTMLAttributes<HTMLPreElement>;
     code: React.HTMLAttributes<HTMLElement>;
     em: React.HTMLAttributes<HTMLElement>;
@@ -150,31 +177,75 @@ declare namespace JSX {
     select: React.SelectHTMLAttributes<HTMLSelectElement>;
     option: React.HTMLAttributes<HTMLOptionElement> & { value?: string | number };
     form: React.HTMLAttributes<HTMLFormElement>;
+    canvas: React.HTMLAttributes<HTMLCanvasElement> & {
+      width?: number | string;
+      height?: number | string;
+    };
     svg: React.HTMLAttributes<SVGSVGElement> & {
       viewBox?: string;
       width?: number | string;
       height?: number | string;
+      fill?: string;
+      stroke?: string;
     };
     g: React.HTMLAttributes<SVGGElement>;
     circle: React.HTMLAttributes<SVGCircleElement> & {
-      cx?: number;
-      cy?: number;
-      r?: number;
+      cx?: number | string;
+      cy?: number | string;
+      r?: number | string;
       fill?: string;
-      strokeWidth?: number;
+      stroke?: string;
+      strokeWidth?: number | string;
       strokeDasharray?: string;
       transform?: string;
     };
     rect: React.HTMLAttributes<SVGRectElement> & {
-      x?: number;
-      y?: number;
+      x?: number | string;
+      y?: number | string;
       width?: number | string;
       height?: number | string;
-      rx?: number;
+      rx?: number | string;
+      ry?: number | string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number | string;
     };
+    line: React.HTMLAttributes<SVGLineElement> & {
+      x1?: number | string;
+      y1?: number | string;
+      x2?: number | string;
+      y2?: number | string;
+      stroke?: string;
+      strokeWidth?: number | string;
+    };
+    polyline: React.HTMLAttributes<SVGPolylineElement> & {
+      points?: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number | string;
+    };
+    polygon: React.HTMLAttributes<SVGPolygonElement> & {
+      points?: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number | string;
+    };
+    path: React.HTMLAttributes<SVGPathElement> & {
+      d?: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number | string;
+      strokeLinecap?: string;
+      strokeLinejoin?: string;
+      fillRule?: 'nonzero' | 'evenodd' | 'inherit';
+      clipRule?: 'nonzero' | 'evenodd' | 'inherit';
+      opacity?: number | string;
+      transform?: string;
+    };
+    title: React.HTMLAttributes<HTMLElement>;
     text: React.HTMLAttributes<SVGTextElement> & {
-      x?: number;
-      y?: number;
+      x?: number | string;
+      y?: number | string;
       textAnchor?: string;
       className?: string;
     };

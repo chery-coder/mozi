@@ -82,12 +82,14 @@ export function AnnotationOverlay(props: AnnotationOverlayProps): React.ReactEle
   const onMouseMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     if (!drawing) return;
     const pos = getPos(e);
-    const ctx = canvasRef.current?.getContext('2d');
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, canvasRef.current?.width, canvasRef.current?.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     const img = bgRef.current;
     if (img?.complete)
-      ctx.drawImage(img, 0, 0, canvasRef.current?.width, canvasRef.current?.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     for (const a of annotations) drawAnnotation(ctx, a);
     drawAnnotation(ctx, {
       tool,

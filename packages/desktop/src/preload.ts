@@ -51,7 +51,7 @@ export function buildMoziApi(el: PreloadElectron): {
     invoke,
     on,
     versions: {
-      app: '0.0.0',
+      app: '0.1.0',
       electron: el.process.versions.electron ?? '',
       node: el.process.versions.node ?? '',
       chrome: el.process.versions.chrome ?? '',

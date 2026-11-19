@@ -202,10 +202,11 @@ export function PluginPanel(props: PluginPanelProps): React.ReactElement {
       meta: { label: t('risk.meta'), cls: 'risk-meta', color: 'var(--info)' },
     };
 
+  const fallbackStatus = { label: t('mcp.disconnected'), color: 'var(--text-3)' };
   const MCP_STATUS: Record<string, { label: string; color: string }> = {
     connected: { label: t('mcp.connected'), color: 'var(--success)' },
     connecting: { label: t('mcp.connecting'), color: 'var(--warning)' },
-    disconnected: { label: t('mcp.disconnected'), color: 'var(--text-3)' },
+    disconnected: fallbackStatus,
     offline: { label: t('mcp.offline'), color: 'var(--danger)' },
     degraded: { label: t('mcp.degraded'), color: 'var(--warning)' },
   };
@@ -314,7 +315,7 @@ export function PluginPanel(props: PluginPanelProps): React.ReactElement {
           ) : (
             <div className="mcp-detail-list">
               {props.mcpServers.map((m) => {
-                const status = MCP_STATUS[m.status] ?? MCP_STATUS.disconnected;
+                const status = MCP_STATUS[m.status] ?? fallbackStatus;
                 return (
                   <div key={m.id} className="mcp-detail-card">
                     <div className="mcp-detail-top">

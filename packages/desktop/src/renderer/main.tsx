@@ -16,7 +16,7 @@ const createMockApi = (): MoziApi => {
   }, 100);
 
   return {
-    versions: { app: '0.0.1', electron: '33.4.11', node: '20.10.0', chrome: '130.0' },
+    versions: { app: '0.1.0', electron: '33.4.11', node: '20.10.0', chrome: '130.0' },
     invoke: async (channel: string, payload: unknown) => {
       console.log('[Mock API Invoke]', channel, payload);
       if (channel === 'config:get') {

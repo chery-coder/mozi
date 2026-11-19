@@ -611,7 +611,7 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
               type="button"
               onClick={() => setOpMode('chat')}
               className={`mode-pill-btn mode-chat ${opMode === 'chat' ? 'active' : ''}`}
-              title="Chat 模式 (Alt+1): 即时问答、解释、搜索与材料总结"
+              title={t('mode.chat.tooltip')}
             >
               Chat
             </button>
@@ -619,7 +619,7 @@ function AppInner({ api }: { api: MoziApi }): React.ReactElement {
               type="button"
               onClick={() => setOpMode('work')}
               className={`mode-pill-btn mode-work ${opMode === 'work' ? 'active' : ''}`}
-              title="Work 模式 (Alt+2): 可委托、长流程工程任务与产物审阅"
+              title={t('mode.work.tooltip')}
             >
               Work
             </button>

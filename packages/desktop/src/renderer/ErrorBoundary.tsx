@@ -16,7 +16,7 @@ export class ErrorBoundary extends React.Component<
     return { error: `${error.name}: ${error.message}\n${error.stack ?? ''}` };
   }
 
-  render(): React.ReactNode {
+  override render(): React.ReactNode {
     if (this.state.error) {
       return React.createElement(
         'pre',

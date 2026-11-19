@@ -106,7 +106,7 @@ workflows:
           cd apps/mobile
           CI=1 npx expo prebuild --platform android --no-install
           cd ../..
-          node scripts/patch-android-build.mjs apps/mobile/android/build.gradle
+          node scripts/patch-android-build.mjs
       - name: Build Android Release APK
         script: |
           cd apps/mobile/android

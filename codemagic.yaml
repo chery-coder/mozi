@@ -106,12 +106,13 @@ workflows:
           cd apps/mobile
           CI=1 npx expo prebuild --platform android --no-install
           echo "android.kotlinVersion=1.9.25" >> android/gradle.properties
-          echo "kotlin.suppressVersionCheck=true" >> android/gradle.properties
+          sed -i '' "s/classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')/classpath('org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25')/g" android/build.gradle || sed -i "s/classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')/classpath('org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25')/g" android/build.gradle
+          echo 'subprojects { afterEvaluate { project -> if (project.hasProperty("android")) { project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach { kotlinOptions { freeCompilerArgs += ["-P", "plugin:androidx.compose.compiler.plugins.kotlin:suppressKotlinVersionCompatibilityCheck=true"] } } } } }' >> android/build.gradle
       - name: Build Android Release APK
         script: |
           cd apps/mobile/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -Pandroid.kotlinVersion=1.9.25 -PkotlinVersion=1.9.25
+          ./gradlew assembleRelease --no-daemon
       - name: Collect Android Artifacts
         script: |
           mkdir -p release-mobile/android

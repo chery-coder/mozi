@@ -6,7 +6,7 @@ workflows:
     environment:
       groups:
         - release
-      node: 20.18.0
+      node: 22
       xcode: latest
     triggering:
       events:
@@ -19,7 +19,7 @@ workflows:
         script: |
           corepack disable || true
           rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
-          npm install -g pnpm@11.1.2 --force
+          npm install -g pnpm@9.15.4 --force
           export COREPACK_ENABLE_STRICT=0
           pnpm --version
           pnpm install --no-frozen-lockfile
@@ -46,7 +46,7 @@ workflows:
     environment:
       groups:
         - release
-      node: 20.18.0
+      node: 22
     triggering:
       events:
         - tag
@@ -58,7 +58,7 @@ workflows:
         script: |
           corepack disable || true
           rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
-          npm install -g pnpm@11.1.2 --force
+          npm install -g pnpm@9.15.4 --force
           export COREPACK_ENABLE_STRICT=0
           pnpm --version
           pnpm install --no-frozen-lockfile
@@ -85,7 +85,7 @@ workflows:
     environment:
       groups:
         - release
-      node: 20.18.0
+      node: 22
       java: 17
     triggering:
       events:
@@ -98,7 +98,7 @@ workflows:
         script: |
           corepack disable || true
           rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
-          npm install -g pnpm@11.1.2 --force
+          npm install -g pnpm@9.15.4 --force
           export COREPACK_ENABLE_STRICT=0
           pnpm --version
           pnpm install --no-frozen-lockfile
@@ -135,7 +135,7 @@ workflows:
     environment:
       groups:
         - release
-      node: 20.18.0
+      node: 22
       xcode: latest
       cocoapods: default
     triggering:
@@ -149,7 +149,7 @@ workflows:
         script: |
           corepack disable || true
           rm -f $(which pnpm 2>/dev/null) $(which pnpx 2>/dev/null) /usr/local/bin/pnpm /usr/local/bin/pnpx || true
-          npm install -g pnpm@11.1.2 --force
+          npm install -g pnpm@9.15.4 --force
           export COREPACK_ENABLE_STRICT=0
           pnpm --version
           pnpm install --no-frozen-lockfile

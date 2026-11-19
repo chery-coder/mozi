@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Mozi (墨子) — an open-source coding agent. 机关术造工具，名辩术讲逻辑，守城术筑安全。",
   "license": "MIT",
-  "packageManager": "pnpm@11.1.2",
+  "packageManager": "pnpm@9.15.4",
   "engines": {
     "node": ">=20"
   },

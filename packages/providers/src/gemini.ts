@@ -134,24 +134,19 @@ export class GeminiProvider implements LLMProvider {
     const content = candidate.content;
     if (!content?.parts?.length) return out;
 
+    let toolIndex = 0;
     for (const part of content.parts) {
-      if (part.type === 'text' && part.text) {
+      if ('text' in part && typeof part.text === 'string') {
         out.push({ type: 'text.delta', text: part.text });
       }
-      if (part.type === 'function_call' && part.functionCall?.name) {
+      if ('functionCall' in part && part.functionCall?.name) {
+        const index = toolIndex++;
         out.push({
           type: 'toolcall.args.delta',
-          index: 0,
-          fragment: '',
+          index,
+          fragment: part.functionCall.args ? JSON.stringify(part.functionCall.args) : '{}',
           name: part.functionCall.name,
         });
-        if (part.functionCall.args) {
-          out.push({
-            type: 'toolcall.args.delta',
-            index: 0,
-            fragment: JSON.stringify(part.functionCall.args),
-          });
-        }
       }
     }
 

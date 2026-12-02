@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { RemoteGatewayServer } from '../main/remote-gateway.js';
+import { RemoteGatewayServer, rankLocalIpAddresses } from '../main/remote-gateway.js';
 import { AgentService } from '../main/agent-service.js';
 import { SettingsStore } from '../main/settings-store.js';
 import { WssTransport, MobileRemoteClient } from '../../../../apps/mobile/src/transport.js';
@@ -334,5 +334,20 @@ describe('移动端与桌面端互联集成测试 (Mobile & Desktop Interconnect
     } finally {
       await syncGateway.stop();
     }
+  });
+
+  it('rankLocalIpAddresses 过滤 Mihomo 虚构 IP 并优先返回物理局域网网卡地址', () => {
+    const ranked = rankLocalIpAddresses({
+      Mihomo: [{ address: '198.18.0.1', netmask: '255.254.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '198.18.0.1/15' }],
+      Tailscale: [{ address: '100.106.119.113', netmask: '255.192.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '100.106.119.113/10' }],
+      'VMware Network Adapter VMnet8': [{ address: '192.168.131.1', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.131.1/24' }],
+      'vEthernet (WSL (Hyper-V firewall))': [{ address: '172.31.224.1', netmask: '255.255.240.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '172.31.224.1/20' }],
+      以太网: [{ address: '192.168.20.183', netmask: '255.255.255.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.20.183/24' }],
+      Loopback: [{ address: '127.0.0.1', netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true, cidr: '127.0.0.1/8' }],
+    });
+    expect(ranked).not.toContain('198.18.0.1');
+    expect(ranked).not.toContain('127.0.0.1');
+    expect(ranked[0]).toBe('192.168.20.183');
+    expect(ranked[1]).toBe('100.106.119.113');
   });
 });

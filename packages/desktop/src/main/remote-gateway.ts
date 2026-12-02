@@ -62,17 +62,54 @@ export interface RemoteGatewayDeps {
   onStateChange?: () => void;
 }
 
-export function getLocalIpAddresses(): string[] {
-  const interfaces = os.networkInterfaces();
-  const addrs: string[] = [];
+const VIRTUAL_IFACE_RE =
+  /(mihomo|clash|sing-box|v2ray|tun\d*|tap|vmware|vmnet|vethernet|wsl|hyper-v|virtualbox|vbox|docker|br-|virbr|loopback)/i;
+
+function isPrivateLanIp(ip: string): boolean {
+  if (ip.startsWith('192.168.') || ip.startsWith('10.')) return true;
+  if (ip.startsWith('172.')) {
+    const second = Number(ip.split('.')[1]);
+    return second >= 16 && second <= 31;
+  }
+  return false;
+}
+
+function isExcludedFakeOrLinkLocal(ip: string): boolean {
+  if (ip.startsWith('169.254.')) return true;
+  if (ip.startsWith('198.18.') || ip.startsWith('198.19.')) return true;
+  return false;
+}
+
+/**
+ * 对本机非回环 IPv4 网卡按手机可达性排序，并过滤 Mihomo/Clash 虚构地址（198.18.0.0/15）与链路本地地址。
+ * 优先级：物理局域网（非虚拟网卡的 RFC1918）> Tailscale/CGNAT（100.64.0.0/10）> 其他 > 虚拟桥接网卡。
+ */
+export function rankLocalIpAddresses(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>): string[] {
+  const candidates: Array<{ address: string; score: number }> = [];
   for (const name of Object.keys(interfaces)) {
+    const isVirtual = VIRTUAL_IFACE_RE.test(name);
     for (const iface of interfaces[name] ?? []) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        addrs.push(iface.address);
+      if (iface.family !== 'IPv4' || iface.internal) continue;
+      if (isExcludedFakeOrLinkLocal(iface.address)) continue;
+      let score = 50;
+      if (!isVirtual && isPrivateLanIp(iface.address)) {
+        score = 0;
+      } else if (iface.address.startsWith('100.') && !isVirtual) {
+        score = 20;
+      } else if (/tailscale/i.test(name)) {
+        score = 25;
+      } else if (isVirtual) {
+        score = 80;
       }
+      candidates.push({ address: iface.address, score });
     }
   }
-  return addrs;
+  candidates.sort((a, b) => a.score - b.score);
+  return [...new Set(candidates.map((c) => c.address))];
+}
+
+export function getLocalIpAddresses(): string[] {
+  return rankLocalIpAddresses(os.networkInterfaces());
 }
 
 export class RemoteGatewayServer {

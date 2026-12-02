@@ -24,6 +24,24 @@ allprojects {
   if (!content.includes('suppressKotlinVersionCompatibilityCheck')) {
     content += `\n${hook}\n`;
   }
+  const shortRnHook = `
+// shortRnHook_applied
+subprojects { sub ->
+    if (sub.name == "expo-modules-core") {
+        sub.afterEvaluate {
+            def shortRn = new File(rootDir.parentFile, "node_modules/react-native").absolutePath.replace('\\\\', '/')
+            if (new File(shortRn).exists()) {
+                sub.android.defaultConfig.externalNativeBuild.cmake.arguments.removeAll { it.startsWith("-DREACT_NATIVE_DIR=") }
+                sub.android.defaultConfig.externalNativeBuild.cmake.arguments("-DREACT_NATIVE_DIR=\${shortRn}")
+                println "✅ 缩短 expo-modules-core CMake REACT_NATIVE_DIR -> \${shortRn}"
+            }
+        }
+    }
+}
+`;
+  if (!content.includes('shortRnHook_applied')) {
+    content += `\n${shortRnHook}\n`;
+  }
   fs.writeFileSync(rootBuildGradle, content, 'utf8');
   console.log(`✅ Patched root ${rootBuildGradle}`);
 }
@@ -47,5 +65,20 @@ tasks.matching { it.name.contains("compile") && it.name.contains("JavaWithJavac"
     content += `\n// fixImportHook_applied\n${fixImportHook}\n`;
     fs.writeFileSync(appBuildGradle, content, 'utf8');
     console.log(`✅ Patched app ${appBuildGradle}`);
+  }
+}
+
+// 3. 修补 AndroidManifest.xml 允许局域网 ws:// 明文连接（Android 9+ Release 默认禁用）
+const manifestPath = path.resolve('apps', 'mobile', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+if (fs.existsSync(manifestPath)) {
+  let xml = fs.readFileSync(manifestPath, 'utf8');
+  if (!xml.includes('android:usesCleartextTraffic')) {
+    xml = xml.replace('<application', '<application android:usesCleartextTraffic="true"');
+    fs.writeFileSync(manifestPath, xml, 'utf8');
+    console.log(`✅ Patched manifest ${manifestPath} (usesCleartextTraffic=true)`);
+  } else {
+    xml = xml.replace(/android:usesCleartextTraffic="false"/g, 'android:usesCleartextTraffic="true"');
+    fs.writeFileSync(manifestPath, xml, 'utf8');
+    console.log(`✅ Verified manifest ${manifestPath} (usesCleartextTraffic=true)`);
   }
 }

@@ -24,6 +24,7 @@ import type { AgentEvent, ApprovalReason, CanvasDocument, PolicyMode, TokenUsage
  *  - 推送事件落缓存：engine:event → 事件流/审批票据；session:status → 会话状态与 busy 位。
  */
 import React from 'react';
+import { Platform } from 'react-native';
 import type { ClientConnState, DevicePageItem, TaskPageItem } from '../client';
 import { MobileRemoteClient, WssTransport } from '../transport';
 
@@ -587,10 +588,7 @@ class MoziClientStore {
     const transport = new WssTransport(url);
     const client = new MobileRemoteClient(transport, {
       deviceName,
-      platform:
-        typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
-          ? 'android'
-          : 'web',
+      platform: Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'web',
       pubKey: 'pending-e2e-key', // E2E 密钥协商（crypto-box）后续里程碑接入
     });
     client.onPush((frame) => this.handlePush(frame));

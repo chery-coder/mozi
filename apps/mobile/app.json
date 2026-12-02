@@ -19,7 +19,13 @@
     "ios": {
       "bundleIdentifier": "com.mozi.mobile",
       "buildNumber": "2",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSAllowsArbitraryLoads": true
+        }
+      }
     },
     "web": {
       "bundler": "metro"

@@ -234,4 +234,63 @@ describe('M8 / Phase 3 Desktop Companion, Canvas Persistence & Voice Tests', () 
     await booted.shutdown();
     expect(unregisterAll).toHaveBeenCalled();
   });
+
+  it('second-instance 事件触发时自动恢复并聚焦现有主窗口', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mozi-second-instance-'));
+    const appHandlers = new Map<string, () => void>();
+    const show = vi.fn();
+    const focus = vi.fn();
+    const restore = vi.fn();
+    let minimized = true;
+
+    const mockElectron: ElectronModule = {
+      app: {
+        whenReady: async () => {},
+        on: (ev, cb) => {
+          appHandlers.set(ev, cb);
+        },
+        getPath: () => tmp,
+        quit: () => {},
+        getVersion: () => '0.2.0',
+        requestSingleInstanceLock: () => true,
+      },
+      BrowserWindow: class {
+        webContents = { send: vi.fn() };
+        loadFile = async () => {};
+        loadURL = async () => {};
+        isDestroyed = () => false;
+        focus = focus;
+        on = () => {};
+        hide = vi.fn();
+        show = show;
+        isMinimized = () => minimized;
+        restore = restore;
+        send = vi.fn();
+      } as unknown as ElectronModule['BrowserWindow'],
+      Menu: {
+        setApplicationMenu: () => {},
+        buildFromTemplate: () => ({}),
+      },
+      ipcMain: {
+        handle: () => {},
+        removeHandler: () => {},
+      },
+    };
+
+    const booted = await boot({
+      electron: mockElectron,
+      rendererIndex: path.join(tmp, 'index.html'),
+      preloadPath: path.join(tmp, 'preload.cjs'),
+      settingsFile: path.join(tmp, 'settings.json'),
+    });
+
+    expect(appHandlers.has('second-instance')).toBe(true);
+    appHandlers.get('second-instance')!();
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
+
+    minimized = false;
+    await booted.shutdown();
+  });
 });

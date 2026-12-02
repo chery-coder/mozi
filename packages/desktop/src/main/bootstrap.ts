@@ -15,6 +15,7 @@ import {
   app,
   desktopCapturer,
   dialog,
+  globalShortcut,
   ipcMain,
   nativeImage,
   safeStorage,
@@ -40,6 +41,7 @@ const electron = {
   ...(dialog ? { dialog } : {}),
   // 任务浏览器面板：按 id 查找 <webview> 的 guest webContents（BrowserRegistry 接管）。
   ...(webContents ? { webContents } : {}),
+  ...(globalShortcut ? { globalShortcut } : {}),
 } as unknown as ElectronModule;
 
 // 资源路径一律以「应用根目录」为锚点解析：`electron .`（dev）与打包后
@@ -50,13 +52,19 @@ const rendererIndex = path.join(appRoot, 'dist', 'renderer', 'index.html');
 const preloadPath = path.join(appRoot, 'dist', 'preload.cjs');
 const iconPath = path.join(appRoot, 'build', 'icon.png');
 
-boot({
-  electron,
-  rendererIndex,
-  preloadPath,
-  ...(fs.existsSync(iconPath) ? { iconPath } : {}),
-}).catch((err: unknown) => {
-  // eslint-disable-next-line no-console
-  console.error('[mozi] failed to boot electron app:', err);
-  process.exit(1);
-});
+const gotSingleInstanceLock =
+  typeof app.requestSingleInstanceLock === 'function' ? app.requestSingleInstanceLock() : true;
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  boot({
+    electron,
+    rendererIndex,
+    preloadPath,
+    ...(fs.existsSync(iconPath) ? { iconPath } : {}),
+  }).catch((err: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error('[mozi] failed to boot electron app:', err);
+    process.exit(1);
+  });
+}

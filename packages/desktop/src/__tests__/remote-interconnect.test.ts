@@ -350,4 +350,33 @@ describe('移动端与桌面端互联集成测试 (Mobile & Desktop Interconnect
     expect(ranked[0]).toBe('192.168.20.183');
     expect(ranked[1]).toBe('100.106.119.113');
   });
+
+  it('RemoteGatewayServer 端口冲突时不抛出未捕获异常并自动顺延下一可用端口', async () => {
+    const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mozi-gw-conflict-'));
+    const settings2 = new SettingsStore({
+      configPath: path.join(tmp2, 'settings.json'),
+      secretsPath: path.join(tmp2, 'secrets.json'),
+    });
+    const service2 = new AgentService({
+      sessionDir: path.join(tmp2, 'sessions'),
+      emit: () => {},
+      providers: () => ({ list: () => [], get: () => undefined } as any),
+    });
+    // beforeEach 已占用 TEST_PORT，第二个网关请求同一端口应自动顺延至 TEST_PORT + 1
+    const gw2 = new RemoteGatewayServer({
+      service: service2,
+      settings: settings2,
+      userDataDir: tmp2,
+      port: TEST_PORT,
+    });
+    try {
+      await gw2.start();
+      const st = gw2.getStatus();
+      expect(st.enabled).toBe(true);
+      expect(st.port).toBe(TEST_PORT + 1);
+    } finally {
+      await gw2.stop();
+      fs.rmSync(tmp2, { recursive: true, force: true });
+    }
+  });
 });

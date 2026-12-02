@@ -312,12 +312,9 @@ export class RemoteGatewayServer {
     return this.getStatus();
   }
 
-  /** 启动本地网关 */
-  async start(): Promise<void> {
-    if (this.server) return;
-
+  private listenOnce(port: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer((req, res) => {
+      const srv = http.createServer((req, res) => {
         const url = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`);
         if (url.pathname === '/healthz' || url.pathname === '/health') {
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -345,27 +342,71 @@ export class RemoteGatewayServer {
         );
       });
 
-      this.wss = new WebSocketServer({ server: this.server });
-
-      this.wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
-        this.handleClientConnection(ws, req);
+      const wss = new WebSocketServer({ server: srv });
+      // ws 会把底层 http.Server 的 error 事件同步转发到 wss；必须注册监听避免触发主进程 Uncaught Exception 弹窗。
+      wss.on('error', () => {
+        /* 由下方 srv error 统一处理 */
       });
 
-      this.server.on('error', (err) => {
-        console.error('[RemoteGateway] 服务启动失败:', err);
+      const onBootError = (err: Error) => {
+        srv.removeListener('listening', onListening);
+        try {
+          wss.close();
+        } catch {}
+        try {
+          srv.close();
+        } catch {}
+        this.wss = null;
+        this.server = null;
         reject(err);
-      });
+      };
 
-      this.server.listen(this.port, '0.0.0.0', () => {
+      const onListening = () => {
+        srv.removeListener('error', onBootError);
+        srv.on('error', (err) => {
+          console.error('[RemoteGateway] 运行期错误:', err);
+        });
+        wss.on('connection', (ws: WebSocket, req: http.IncomingMessage) => {
+          this.handleClientConnection(ws, req);
+        });
+        this.server = srv;
+        this.wss = wss;
+        this.port = port;
         console.log(`[RemoteGateway] 远程网关已监听在端口 ${this.port}`);
-        // 若开启了中继模式，主动连接中继服务
         if (this.mode === 'relay') {
           this.connectRelay();
         }
         this.notifyState();
         resolve();
-      });
+      };
+
+      srv.once('error', onBootError);
+      srv.once('listening', onListening);
+      srv.listen(port, '0.0.0.0');
     });
+  }
+
+  /** 启动本地网关（端口被占用时顺延尝试最多 10 个端口） */
+  async start(): Promise<void> {
+    if (this.server) return;
+
+    const MAX_PORT_ATTEMPTS = 10;
+    const basePort = this.port;
+    for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
+      const candidate = basePort + attempt;
+      try {
+        await this.listenOnce(candidate);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (code === 'EADDRINUSE' && attempt < MAX_PORT_ATTEMPTS - 1) {
+          console.warn(`[RemoteGateway] 端口 ${candidate} 已被占用，尝试下一端口 ${candidate + 1}`);
+          continue;
+        }
+        console.error('[RemoteGateway] 服务启动失败:', err);
+        throw err;
+      }
+    }
   }
 
   /** 连接至中继服务器（出站长连接，穿越 NAT） */

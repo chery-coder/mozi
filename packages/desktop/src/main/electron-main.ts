@@ -44,10 +44,14 @@ const DEFAULT_TRAY_ICON_DATA_URL =
 export interface ElectronModule {
   app: {
     whenReady(): Promise<void>;
-    on(event: 'window-all-closed' | 'before-quit' | 'activate', listener: () => void): void;
+    on(
+      event: 'window-all-closed' | 'before-quit' | 'activate' | 'second-instance',
+      listener: () => void,
+    ): void;
     getPath(name: 'userData'): string;
     quit(): void;
     getVersion(): string;
+    requestSingleInstanceLock?(): boolean;
   };
   BrowserWindow: new (opts: unknown) => ElectronBrowserWindow;
   Menu: {
@@ -711,6 +715,9 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     if (settings.closeBehavior() === 'tray' && tray) return;
     // 直接退出模式（或托盘不可用）：全部窗口关闭即退出应用。
     electron.app.quit();
+  });
+  electron.app.on('second-instance', () => {
+    showMainWindow();
   });
 
   // 启动即创建托盘（切换到「关闭到托盘」后立即可见）；创建失败不阻塞。

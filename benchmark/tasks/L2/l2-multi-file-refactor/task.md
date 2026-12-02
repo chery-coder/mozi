@@ -1,0 +1,1 @@
+将 `src/types.js` 中导出的 `createBillingOrder(id, cents)` 跨文件重命名为 `createPaymentIntent(id, amountCents, currency = 'CNY')`，返回 `{ id, amountCents, currency }`，并同步更新 `src/services/checkout.js` 与 `src/services/invoice.js` 的导入和字段访问，确保全仓库不再残留旧名称 `createBillingOrder`。

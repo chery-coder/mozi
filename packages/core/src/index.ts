@@ -15,8 +15,16 @@ export * from './engine/agent-engine.js';
 export * from './engine/approve.js';
 export * from './engine/factory.js';
 export * from './engine/mode-manager.js';
+export * from './engine/self-heal.js';
 export * from './engine/slash-commands.js';
 export * from './memory/personality.js';
 export * from './tasks/index.js';
-export { Workspace, createBuiltinRegistry } from '@mozi/tools';
+export { Workspace, createBuiltinRegistry, disposeCodeIntelServices } from '@mozi/tools';
+export { SkillsManager, loadAllSkills, loadPathRules } from '@mozi/skills';
+export {
+  WorkflowExecutor,
+  WorktreeSpeculativeRunner,
+  loadWorkspaceWorkflows,
+  parseWorkflowDefinition,
+} from '@mozi/workflow';
 

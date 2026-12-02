@@ -32,6 +32,10 @@ export class SkillsManager {
     return findApplicableRules(filePath, this.rules);
   }
 
+  public getRules(): PathRuleDefinition[] {
+    return [...this.rules];
+  }
+
   public buildContextInstructions(prompt: string, activeFiles?: string[]): string {
     const parts: string[] = [];
 
@@ -39,7 +43,7 @@ export class SkillsManager {
     const matches = this.matchSkills(prompt);
     if (matches.length > 0 && matches[0] && matches[0].score >= 60) {
       const top = matches[0].skill;
-      parts.push(`[Skill Activated: ${top.name}]\n${top.instructions}`);
+      parts.push(`[Skill Activated: ${top.name} (${top.scope})]\n${top.instructions}`);
     }
 
     // 2. 匹配的 path rules

@@ -3,3 +3,4 @@
  */
 export const PKG = '@mozi/tui';
 export * from './format.js';
+export * from './rich.js';

@@ -4,13 +4,42 @@ import type { CodeOutlineResult, ILspService, SymbolLocation } from '@mozi/share
 import { LspClient } from './lsp-client.js';
 import { extractOutline } from './outline.js';
 
-export class CodeIntelService implements ILspService {
-  private clients = new Map<string, LspClient>();
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'coverage', '.turbo', 'release']);
+const MAX_SCAN_FILES = 200;
+const MAX_FILE_BYTES = 256 * 1024;
 
-  constructor(private readonly workspaceRoot: string) {}
+export interface CodeIntelServiceOptions {
+  /** 是否在首次查询某语言时自动尝试惰性拉起对应 LSP 服务器（默认 true）。 */
+  autoStartLsp?: boolean;
+}
+
+export class CodeIntelService implements ILspService {
+  private readonly clients = new Map<string, LspClient>();
+  private readonly attemptedLanguages = new Set<string>();
+  private readonly autoStartLsp: boolean;
+
+  constructor(
+    private readonly workspaceRoot: string,
+    opts?: CodeIntelServiceOptions,
+  ) {
+    this.autoStartLsp = opts?.autoStartLsp ?? true;
+  }
+
+  public get root(): string {
+    return this.workspaceRoot;
+  }
+
+  public isServerActive(language: string): boolean {
+    return this.clients.get(language)?.isAlive() ?? false;
+  }
+
+  public getStartedLanguages(): string[] {
+    return [...this.clients.entries()].filter(([, c]) => c.isAlive()).map(([lang]) => lang);
+  }
 
   public async startServer(language: string, rootDir: string = this.workspaceRoot): Promise<boolean> {
-    if (this.clients.has(language)) {
+    const existing = this.clients.get(language);
+    if (existing?.isAlive()) {
       return true;
     }
 
@@ -39,6 +68,7 @@ export class CodeIntelService implements ILspService {
         return false;
     }
 
+    this.attemptedLanguages.add(language);
     const client = new LspClient(command, args, rootDir);
     const ok = await client.start();
     if (ok) {
@@ -48,21 +78,33 @@ export class CodeIntelService implements ILspService {
     return false;
   }
 
+  private async ensureClientForFile(filePath: string): Promise<LspClient | undefined> {
+    const lang = this.languageForFile(filePath);
+    if (!lang) return undefined;
+    const existing = this.clients.get(lang);
+    if (existing?.isAlive()) return existing;
+    if (this.autoStartLsp && !this.attemptedLanguages.has(lang)) {
+      await this.startServer(lang, this.workspaceRoot);
+      return this.clients.get(lang);
+    }
+    return undefined;
+  }
+
   public async getDefinition(file: string, line: number, character: number): Promise<SymbolLocation[]> {
     const fullPath = path.isAbsolute(file) ? file : path.join(this.workspaceRoot, file);
-    const client = this.findClientForFile(fullPath);
+    const client = await this.ensureClientForFile(fullPath);
     if (client && client.isAlive()) {
       const res = await client.getDefinition(fullPath, line, character);
       if (res.length > 0) return res;
     }
 
-    // 启发式源码回退探针
+    // 启发式源码回退探针（先同文件，再跨工作区同语言源码）
     return this.heuristicFindDefinition(fullPath, line, character);
   }
 
   public async getReferences(file: string, line: number, character: number): Promise<SymbolLocation[]> {
     const fullPath = path.isAbsolute(file) ? file : path.join(this.workspaceRoot, file);
-    const client = this.findClientForFile(fullPath);
+    const client = await this.ensureClientForFile(fullPath);
     if (client && client.isAlive()) {
       const res = await client.getReferences(fullPath, line, character);
       if (res.length > 0) return res;
@@ -73,20 +115,31 @@ export class CodeIntelService implements ILspService {
 
   public async getHover(file: string, line: number, character: number): Promise<string | null> {
     const fullPath = path.isAbsolute(file) ? file : path.join(this.workspaceRoot, file);
-    const client = this.findClientForFile(fullPath);
+    const client = await this.ensureClientForFile(fullPath);
     if (client && client.isAlive()) {
       const res = await client.getHover(fullPath, line, character);
       if (res) return res;
     }
 
-    // 启发式读取当前行签名
+    // 启发式读取当前行及上方 JSDoc / 注释签名
     try {
       if (!fs.existsSync(fullPath)) return null;
       const content = fs.readFileSync(fullPath, 'utf8');
       const lines = content.split(/\r?\n/);
       const targetLine = lines[line - 1];
       if (!targetLine) return null;
-      return `\`\`\`${path.extname(fullPath).replace('.', '')}\n${targetLine.trim()}\n\`\`\``;
+      const docLines: string[] = [];
+      for (let i = line - 2; i >= Math.max(0, line - 8); i--) {
+        const prev = lines[i]?.trim() ?? '';
+        if (prev.startsWith('*') || prev.startsWith('/**') || prev.startsWith('//') || prev.startsWith('#')) {
+          docLines.unshift(prev);
+        } else {
+          break;
+        }
+      }
+      const ext = path.extname(fullPath).replace('.', '');
+      const header = docLines.length ? `${docLines.join('\n')}\n` : '';
+      return `${header}\`\`\`${ext}\n${targetLine.trim()}\n\`\`\``;
     } catch {
       return null;
     }
@@ -103,23 +156,55 @@ export class CodeIntelService implements ILspService {
       await client.dispose();
     }
     this.clients.clear();
+    this.attemptedLanguages.clear();
   }
 
-  private findClientForFile(filePath: string): LspClient | undefined {
+  private languageForFile(filePath: string): string | undefined {
     const ext = path.extname(filePath).toLowerCase();
-    if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.jsx') {
-      return this.clients.get('typescript');
+    if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.jsx' || ext === '.mts' || ext === '.mjs') {
+      return 'typescript';
     }
-    if (ext === '.py') {
-      return this.clients.get('python');
-    }
-    if (ext === '.go') {
-      return this.clients.get('go');
-    }
-    if (ext === '.rs') {
-      return this.clients.get('rust');
-    }
+    if (ext === '.py') return 'python';
+    if (ext === '.go') return 'go';
+    if (ext === '.rs') return 'rust';
     return undefined;
+  }
+
+  private collectWorkspaceSourceFiles(extFilter: Set<string>): string[] {
+    const out: string[] = [];
+    const walk = (dir: string): void => {
+      if (out.length >= MAX_SCAN_FILES) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const ent of entries) {
+        if (out.length >= MAX_SCAN_FILES) return;
+        if (ent.isDirectory()) {
+          if (SKIP_DIRS.has(ent.name)) continue;
+          walk(path.join(dir, ent.name));
+        } else if (ent.isFile() && extFilter.has(path.extname(ent.name).toLowerCase())) {
+          const full = path.join(dir, ent.name);
+          try {
+            if (fs.statSync(full).size <= MAX_FILE_BYTES) out.push(full);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+    if (fs.existsSync(this.workspaceRoot)) walk(this.workspaceRoot);
+    return out;
+  }
+
+  private siblingExtensions(filePath: string): Set<string> {
+    const ext = path.extname(filePath).toLowerCase();
+    if (['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs', '.cts', '.cjs'].includes(ext)) {
+      return new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.mjs']);
+    }
+    return new Set([ext]);
   }
 
   private heuristicFindDefinition(filePath: string, line: number, character: number): SymbolLocation[] {
@@ -131,27 +216,52 @@ export class CodeIntelService implements ILspService {
       const word = this.extractWordAt(targetLine, character);
       if (!word) return [];
 
-      const pattern = new RegExp(`(?:function|class|interface|type|const|let|var|def)\\s+${word}\\b`);
-      for (let i = 0; i < lines.length; i++) {
-        const curLine = lines[i];
-        if (curLine !== undefined && pattern.test(curLine)) {
-          const idx = curLine.indexOf(word);
-          return [
-            {
-              filePath,
+      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(
+        `(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function|class|interface|type|enum|const|let|var|def|func|struct|trait|fn)\\s+${escaped}\\b`,
+      );
+
+      const scanFile = (fp: string, fileLines: string[]): SymbolLocation[] => {
+        const hits: SymbolLocation[] = [];
+        for (let i = 0; i < fileLines.length; i++) {
+          const curLine = fileLines[i];
+          if (curLine !== undefined && pattern.test(curLine)) {
+            const idx = curLine.indexOf(word);
+            hits.push({
+              filePath: fp,
               range: {
-                start: { line: i + 1, character: idx },
-                end: { line: i + 1, character: idx + word.length },
+                start: { line: i + 1, character: Math.max(0, idx) },
+                end: { line: i + 1, character: Math.max(0, idx) + word.length },
               },
               previewSnippet: curLine.trim(),
-            },
-          ];
+            });
+          }
+        }
+        return hits;
+      };
+
+      const localHits = scanFile(filePath, lines);
+      if (localHits.length > 0) return localHits;
+
+      // 跨文件定义查找
+      const files = this.collectWorkspaceSourceFiles(this.siblingExtensions(filePath));
+      const crossHits: SymbolLocation[] = [];
+      for (const fp of files) {
+        if (path.resolve(fp) === path.resolve(filePath)) continue;
+        try {
+          const src = fs.readFileSync(fp, 'utf8');
+          if (!src.includes(word)) continue;
+          const found = scanFile(fp, src.split(/\r?\n/));
+          crossHits.push(...found);
+          if (crossHits.length >= 10) break;
+        } catch {
+          // ignore
         }
       }
+      return crossHits;
     } catch {
-      // ignore
+      return [];
     }
-    return [];
   }
 
   private heuristicFindReferences(filePath: string, line: number, character: number): SymbolLocation[] {
@@ -163,55 +273,58 @@ export class CodeIntelService implements ILspService {
       const word = this.extractWordAt(targetLine, character);
       if (!word) return [];
 
-      const refs: SymbolLocation[] = [];
-      const pattern = new RegExp(`\\b${word}\\b`);
-      for (let i = 0; i < lines.length; i++) {
-        const curLine = lines[i];
-        if (curLine !== undefined) {
-          const idx = curLine.search(pattern);
-          if (idx !== -1) {
-            refs.push({
-              filePath,
+      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`\\b${escaped}\\b`, 'g');
+      const results: SymbolLocation[] = [];
+
+      const scanOne = (fp: string, fileLines: string[]): void => {
+        for (let i = 0; i < fileLines.length; i++) {
+          const curLine = fileLines[i] ?? '';
+          regex.lastIndex = 0;
+          let m: RegExpExecArray | null;
+          while ((m = regex.exec(curLine)) !== null) {
+            results.push({
+              filePath: fp,
               range: {
-                start: { line: i + 1, character: idx },
-                end: { line: i + 1, character: idx + word.length },
+                start: { line: i + 1, character: m.index },
+                end: { line: i + 1, character: m.index + word.length },
               },
               previewSnippet: curLine.trim(),
             });
-            if (refs.length >= 20) break;
+            if (results.length >= 100) return;
           }
         }
+      };
+
+      scanOne(filePath, lines);
+      const files = this.collectWorkspaceSourceFiles(this.siblingExtensions(filePath));
+      for (const fp of files) {
+        if (results.length >= 100) break;
+        if (path.resolve(fp) === path.resolve(filePath)) continue;
+        try {
+          const src = fs.readFileSync(fp, 'utf8');
+          if (!src.includes(word)) continue;
+          scanOne(fp, src.split(/\r?\n/));
+        } catch {
+          // ignore
+        }
       }
-      return refs;
+      return results;
     } catch {
       return [];
     }
   }
 
-  private extractWordAt(line: string, char: number): string {
-    const col = Math.max(0, Math.min(char, line.length - 1));
-    const isWordChar = (c: string) => /[A-Za-z0-9_$]/.test(c);
-    const targetChar = line[col];
-    if (!targetChar || !isWordChar(targetChar)) return '';
-
-    let start = col;
-    while (start > 0) {
-      const prevChar = line[start - 1];
-      if (prevChar && isWordChar(prevChar)) {
-        start--;
-      } else {
-        break;
-      }
+  private extractWordAt(line: string, character: number): string {
+    const safeChar = Math.max(0, Math.min(character, Math.max(0, line.length - 1)));
+    let start = safeChar;
+    let end = safeChar;
+    while (start > 0 && /[A-Za-z0-9_$]/.test(line[start - 1] ?? '')) {
+      start--;
     }
-    let end = col;
-    while (end < line.length - 1) {
-      const nextChar = line[end + 1];
-      if (nextChar && isWordChar(nextChar)) {
-        end++;
-      } else {
-        break;
-      }
+    while (end < line.length && /[A-Za-z0-9_$]/.test(line[end] ?? '')) {
+      end++;
     }
-    return line.slice(start, end + 1);
+    return line.slice(start, end).trim();
   }
 }

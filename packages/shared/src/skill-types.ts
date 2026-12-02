@@ -7,6 +7,8 @@ export interface SkillDefinition {
   instructions: string;
   sourcePath: string;
   scope: 'workspace' | 'global';
+  icon?: string;
+  version?: string;
 }
 
 export interface PathRuleDefinition {

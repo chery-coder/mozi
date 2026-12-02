@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import * as React from 'react';
+import { AppIcon } from './AppIcon.js';
 
 export interface SideChatDrawerProps {
   isOpen: boolean;
@@ -6,21 +7,19 @@ export interface SideChatDrawerProps {
   onSendMessage?: (msg: string) => void;
 }
 
-export const SideChatDrawer: React.FC<SideChatDrawerProps> = ({ isOpen, onClose, onSendMessage }) => {
-  const [messages, setMessages] = useState<{ sender: 'user' | 'assistant'; text: string; time: string }[]>([
-    {
-      sender: 'assistant',
-      text: '我是侧边对话助手 (Side-Chat)。您可以在不打断主任务的情况下在此处独立提问、验证思路或对比代码。',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
-  const [input, setInput] = useState('');
+export const SideChatDrawer: React.FC<SideChatDrawerProps> = ({
+  isOpen,
+  onClose,
+  onSendMessage,
+}) => {
+  const [messages, setMessages] = React.useState<
+    Array<{ sender: 'user' | 'assistant'; text: string }>
+  >([]);
+  const [input, setInput] = React.useState('');
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && isOpen) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -28,114 +27,67 @@ export const SideChatDrawer: React.FC<SideChatDrawerProps> = ({ isOpen, onClose,
 
   if (!isOpen) return null;
 
-  const handleSend = (textToSend?: string) => {
-    const text = (textToSend || input).trim();
+  const handleSend = (): void => {
+    const text = input.trim();
     if (!text) return;
-
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setMessages((prev) => [...prev, { sender: 'user', text, time }]);
+    setMessages((prev) => [...prev, { sender: 'user', text }]);
     setInput('');
-    if (onSendMessage) onSendMessage(text);
-
+    onSendMessage?.(text);
     setTimeout(() => {
       setMessages((prev) => [
         ...prev,
-        {
-          sender: 'assistant',
-          text: `[侧边回复] 关于 "${text}" 的独立思考与辅助结论已生成。`,
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
+        { sender: 'assistant', text: `${text}` },
       ]);
-    }, 500);
-  };
-
-  const handleClear = () => {
-    setMessages([
-      {
-        sender: 'assistant',
-        text: '对话记录已重置。随时发帖进行轻量侧边讨论。',
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
+    }, 300);
   };
 
   return (
-    <div className="side-chat-drawer">
-      {/* Drawer Header */}
-      <div className="side-chat-header">
-        <div className="side-chat-title-group">
-          <span className="side-chat-badge">
-            Side-Chat
-          </span>
-          <h3 className="text-sm font-semibold text-zinc-100" style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-0)' }}>侧边对话</h3>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            onClick={handleClear}
-            className="btn-sm"
-            style={{ fontSize: 11 }}
-            title="清空侧边对话记录"
-          >
-            清空
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="activity-drawer-close"
-            title="关闭侧边对话 (Esc)"
-          >
-            ✕
+    <div className="side-drawer">
+      <div className="drawer-head">
+        <h2 className="drawer-title">侧边对话</h2>
+        <div className="input-row-group">
+          {messages.length > 0 ? (
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label="清空"
+              onClick={() => setMessages([])}
+            >
+              <AppIcon name="trash" />
+            </button>
+          ) : null}
+          <button type="button" className="btn-icon" aria-label="关闭" onClick={onClose}>
+            <AppIcon name="x" />
           </button>
         </div>
       </div>
 
-      {/* Quick Prompt Tags */}
-      <div style={{ padding: '8px 16px', background: 'var(--bg-3)', borderBottom: '1px solid var(--border-light)', display: 'flex', gap: 6, overflowX: 'auto' }}>
-        {['💡 验证代码思路', '📝 词汇/缩写解释', '🔍 快速头脑风暴'].map((tag) => (
-          <button
-            key={tag}
-            type="button"
-            onClick={() => handleSend(tag)}
-            className="settings-cat-tab"
-            style={{ fontSize: 11, padding: '3px 10px' }}
-          >
-            {tag}
-          </button>
-        ))}
-      </div>
-
-      {/* Message List */}
-      <div className="side-chat-body">
+      <div className="drawer-body">
         {messages.map((m, idx) => (
-          <div key={idx} style={{ display: 'flex', flexDirection: 'column', alignItems: m.sender === 'user' ? 'flex-end' : 'flex-start' }}>
-            <div className={`side-chat-msg ${m.sender}`}>
-              {m.text}
-            </div>
-            <span style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2, fontFamily: 'var(--font-mono)' }}>{m.time}</span>
+          // biome-ignore lint/suspicious/noArrayIndexKey: 侧边会话顺序列表
+          <div key={idx} className={`side-chat-msg ${m.sender}`}>
+            {m.text}
           </div>
         ))}
       </div>
 
-      {/* Footer Input */}
-      <div className="side-chat-input-area">
+      <div className="drawer-footer">
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-          placeholder="发起侧边讨论 (Esc 或 ✕ 关闭)..."
+          placeholder="输入消息"
           className="input-field"
-          style={{ flex: 1, fontSize: 12 }}
         />
         <button
           type="button"
-          onClick={() => handleSend()}
-          className="btn-sm primary"
-          style={{ padding: '6px 14px' }}
+          className="btn-send-circle"
+          aria-label="发送"
+          disabled={!input.trim()}
+          onClick={handleSend}
         >
-          发送
+          <AppIcon name="send" />
         </button>
       </div>
     </div>

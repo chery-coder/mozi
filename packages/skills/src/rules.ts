@@ -45,7 +45,13 @@ export function parseRuleMarkdown(content: string, filePath: string): PathRuleDe
       patterns.push(l.substring(2).trim().replace(/^['"]|['"]$/g, ''));
     } else if (l.startsWith('match:')) {
       const rest = l.substring(6).trim();
-      if (rest) {
+      if (rest.startsWith('[') && rest.endsWith(']')) {
+        const inner = rest.slice(1, -1).trim();
+        for (const part of inner.split(',')) {
+          const clean = part.trim().replace(/^['"]|['"]$/g, '');
+          if (clean) patterns.push(clean);
+        }
+      } else if (rest) {
         patterns.push(rest.replace(/^['"]|['"]$/g, ''));
       }
     }

@@ -129,6 +129,56 @@ export function parseTestOutput(rawOutput: string, runnerHint?: SupportedRunner)
       }
     }
     total = passedCount + failedCount;
+  } else if (runner === 'cargo') {
+    const failedDetailMap = new Map<string, string[]>();
+    let activeFailName: string | null = null;
+    for (const line of lines) {
+      const caseMatch = line.match(/^test\s+([^\s]+)\s+\.\.\.\s+(ok|FAILED|ignored)/);
+      if (caseMatch?.[1] && caseMatch[2]) {
+        if (caseMatch[2] === 'ok') passedCount++;
+        else if (caseMatch[2] === 'FAILED') {
+          failedCount++;
+          passed = false;
+          failedDetailMap.set(caseMatch[1], []);
+        }
+        continue;
+      }
+      const stdoutHeader = line.match(/^----\s+([^\s]+)\s+stdout\s+----$/);
+      if (stdoutHeader?.[1]) {
+        activeFailName = stdoutHeader[1];
+        if (!failedDetailMap.has(activeFailName)) failedDetailMap.set(activeFailName, []);
+        continue;
+      }
+      if (line.trim() === 'failures:' || line.startsWith('test result:')) {
+        activeFailName = null;
+      } else if (activeFailName) {
+        failedDetailMap.get(activeFailName)?.push(line);
+      }
+
+      const summaryMatch = line.match(
+        /test result:\s*(ok|FAILED)\.\s*(\d+)\s+passed;\s*(\d+)\s+failed;.*finished in\s+([\d.]+)s/i,
+      );
+      if (summaryMatch) {
+        passedCount = Math.max(passedCount, parseInt(summaryMatch[2] ?? '0', 10));
+        failedCount = Math.max(failedCount, parseInt(summaryMatch[3] ?? '0', 10));
+        if (summaryMatch[1]?.toUpperCase() === 'FAILED' || failedCount > 0) passed = false;
+        if (summaryMatch[4]) durationMs = Math.round(parseFloat(summaryMatch[4]) * 1000);
+      }
+    }
+    for (const [name, detailLines] of failedDetailMap.entries()) {
+      const detail = detailLines.join('\n').trim();
+      const leftMatch = detail.match(/left:\s*(.+)/);
+      const rightMatch = detail.match(/right:\s*(.+)/);
+      failures.push({
+        testSuite: name.includes('::') ? name.split('::').slice(0, -1).join('::') : 'cargo-test',
+        testCase: name,
+        errorMessage: detailLines.find((l) => l.includes('panicked at') || l.includes('assertion'))?.trim() || `Cargo test failure: ${name}`,
+        stackTrace: detail.slice(0, 600),
+        ...(leftMatch?.[1] ? { actual: leftMatch[1].trim() } : {}),
+        ...(rightMatch?.[1] ? { expected: rightMatch[1].trim() } : {}),
+      });
+    }
+    total = passedCount + failedCount;
   } else {
     const hasFail = cleanOutput.includes('FAIL') || cleanOutput.includes('Error:') || cleanOutput.includes('failed');
     passed = !hasFail;

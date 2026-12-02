@@ -25,6 +25,9 @@
     "@mozi/tools": "workspace:*",
     "@mozi/providers": "workspace:*",
     "@mozi/sandbox": "workspace:*",
-    "@mozi/mcp-client": "workspace:*"
+    "@mozi/mcp-client": "workspace:*",
+    "@mozi/skills": "workspace:*",
+    "@mozi/test-runner": "workspace:*",
+    "@mozi/workflow": "workspace:*"
   }
 }

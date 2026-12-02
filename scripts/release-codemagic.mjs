@@ -9,7 +9,7 @@ const GITEE_TOKEN = process.env.GITEE_TOKEN || 'af3c16394cc78db4c95ff847a817dfff
 const REPO_OWNER = 'JingRuirui';
 const REPO_NAME = 'mozi-agent';
 
-const ALL_WORKFLOWS = ['desktop-macos', 'desktop-linux', 'mobile-android', 'mobile-ios'];
+const ALL_WORKFLOWS = ['desktop-macos', 'mobile-ios'];
 
 function computeSha256(filePath) {
   const buf = fs.readFileSync(filePath);
@@ -158,13 +158,18 @@ async function uploadToGiteeRelease(filePath, tag) {
     const form = new FormData();
     form.append('access_token', GITEE_TOKEN);
     form.append('file', new Blob([fileBytes]), filename);
-    await fetch(
+    const upRes = await fetch(
       `https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`,
       {
         method: 'POST',
         body: form,
       },
     );
+    if (!upRes.ok) {
+      const errText = await upRes.text();
+      throw new Error(`上传 ${filename} 失败 (HTTP ${upRes.status}): ${errText}`);
+    }
+    console.log(`✅ Gitee 上传成功: ${filename}`);
   } else {
     console.log(`ℹ️ Gitee 已存在 ${filename}，跳过`);
   }
@@ -176,13 +181,18 @@ async function uploadToGiteeRelease(filePath, tag) {
     const formSha = new FormData();
     formSha.append('access_token', GITEE_TOKEN);
     formSha.append('file', new Blob([`${sha}  ${filename}\n`]), shaFilename);
-    await fetch(
+    const shaRes = await fetch(
       `https://gitee.com/api/v5/repos/${REPO_OWNER}/${REPO_NAME}/releases/${releaseId}/attach_files`,
       {
         method: 'POST',
         body: formSha,
       },
     );
+    if (!shaRes.ok) {
+      const errText = await shaRes.text();
+      throw new Error(`上传 ${shaFilename} 失败 (HTTP ${shaRes.status}): ${errText}`);
+    }
+    console.log(`✅ Gitee 校验文件上传成功: ${shaFilename}`);
   }
 }
 

@@ -1,11 +1,12 @@
 /**
- * 会话视图 — Mozi Studio 生产级 UI。
+ * 会话视图 — 扁平无嵌套信息流，按意图展示次要操作，全量 Reicon 图标。
  */
 import * as React from 'react';
 import type { RenderItem } from '../../shared/render-item.js';
 import type { SessionView as SessionViewState, SubAgentNode } from '../../shared/store.js';
 import type { MoziApi } from '../App.js';
 import { useApp } from '../i18n.js';
+import { AppIcon } from './AppIcon.js';
 import { ApprovalCard, type ApprovalCardProps } from './ApprovalCard.js';
 import { Lightbox } from './Lightbox.js';
 
@@ -14,7 +15,6 @@ export interface SessionViewProps {
   contextBudget?: number;
   estimatedTokens?: number;
   dirtyFiles?: string[];
-  /** IPC 通道（截图卡片经 image:read 加载本地图片放大查看）。 */
   api?: MoziApi;
   onResolveApproval: (
     callId: string,
@@ -24,10 +24,6 @@ export interface SessionViewProps {
   onOpenSubSession?: (subSessionId: string) => void;
 }
 
-/**
- * 工具产出的图片卡片（display.kind='image'，如 screenshot 保存的截图）：
- * 经 `image:read` 加载为缩略图，点击打开灯箱放大查看。
- */
 function ToolImage({ api, path }: { api?: MoziApi; path: string }): React.ReactElement | null {
   const { t } = useApp();
   const [src, setSrc] = React.useState<string | null>(null);
@@ -62,10 +58,10 @@ function ToolImage({ api, path }: { api?: MoziApi; path: string }): React.ReactE
   }, [api, path, t]);
 
   if (error) {
-    return <div className="tool-image-error">🖼 {error}</div>;
+    return <div className="notice-line">{error}</div>;
   }
   if (!src) {
-    return <div className="tool-image-loading">{t('chat.image.loading')}</div>;
+    return <div className="notice-line">{t('chat.image.loading')}</div>;
   }
   return (
     <>
@@ -73,7 +69,6 @@ function ToolImage({ api, path }: { api?: MoziApi; path: string }): React.ReactE
         className="tool-image"
         src={src}
         alt={path}
-        title={t('chat.image.view')}
         onClick={() => setOpen(true)}
       />
       {open ? <Lightbox src={src} alt={path} onClose={() => setOpen(false)} /> : null}
@@ -85,11 +80,8 @@ function formatTime(ts?: string): string {
   if (!ts) return '';
   try {
     const d = new Date(ts);
-    if (isNaN(d.getTime())) return '';
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${hh}:${mm}:${ss}`;
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   } catch {
     return '';
   }
@@ -107,26 +99,28 @@ function CodeBlock({
   const handleCopy = (): void => {
     void navigator.clipboard.writeText(code);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 1800);
   };
-  const lineCount = code.trim() ? code.trim().split('\n').length : 1;
 
   return (
-    <div className="code-block-container">
-      <div className="code-block-header">
-        <span className="code-lang-tag">{language || 'code'}</span>
-        <span className="code-meta-info">
-          {lineCount} 行 · {code.length} 字符
-        </span>
-        <button className="code-copy-btn" onClick={handleCopy} type="button">
-          {copied ? '✓ 已复制' : '📋 复制代码'}
-        </button>
+    <div className="code-block intent-host">
+      <div className="code-block-head">
+        <span className="code-lang">{language || 'code'}</span>
+        <div className={`intent-actions${copied ? ' is-visible' : ''}`}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleCopy}
+            aria-label="复制代码"
+          >
+            <AppIcon name={copied ? 'check' : 'copy'} />
+            <span>{copied ? '已复制' : '复制'}</span>
+          </button>
+        </div>
       </div>
-      <div className="code-block-body">
-        <pre>
-          <code>{code}</code>
-        </pre>
-      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
     </div>
   );
 }
@@ -136,6 +130,7 @@ function renderInlineText(text: string): React.ReactNode[] {
   return parts.map((part, idx) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
       return (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 静态分段渲染
         <code key={idx} className="inline-code">
           {part.slice(1, -1)}
         </code>
@@ -198,67 +193,61 @@ function AssistantMessage({
   const handleCopy = (): void => {
     void navigator.clipboard.writeText(item.text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 1800);
   };
-
   const timeStr = formatTime(item.ts);
-  const charCount = item.text.length;
 
   return (
-    <div className="msg msg-assistant">
-      <div className="msg-header">
-        <div className="msg-label">
-          <span className="msg-dot">●</span>
-          <span className="msg-name">Mozi</span>
-          <span className="msg-tag">AI Agent</span>
-        </div>
-        <div className="msg-meta-right">
-          {charCount > 0 ? <span className="msg-stats">{charCount} 字</span> : null}
-          {timeStr ? <span className="msg-time">{timeStr}</span> : null}
-          <button
-            className="msg-action-btn"
-            onClick={handleCopy}
-            title="复制完整回复"
-            type="button"
-          >
-            {copied ? '✓ 已复制' : '📋 复制'}
-          </button>
+    <article className="msg-block intent-host">
+      <div className="msg-head">
+        <span className="msg-author">Mozi</span>
+        <div className="msg-meta">
+          {timeStr ? <span>{timeStr}</span> : null}
+          <div className={`intent-actions${copied ? ' is-visible' : ''}`}>
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={handleCopy}
+              aria-label="复制"
+            >
+              <AppIcon name={copied ? 'check' : 'copy'} />
+            </button>
+          </div>
         </div>
       </div>
-      <div className="msg-text">
+      <div className="msg-assistant-text">
         <FormattedMessage text={item.text} streaming={item.streaming} />
       </div>
-    </div>
+    </article>
   );
 }
 
-function UserMessage({ item }: { item: Extract<RenderItem, { kind: 'user' }> }): React.ReactElement {
+function UserMessage({
+  item,
+}: {
+  item: Extract<RenderItem, { kind: 'user' }>;
+}): React.ReactElement {
   const [copied, setCopied] = React.useState(false);
   const handleCopy = (): void => {
     void navigator.clipboard.writeText(item.text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setTimeout(() => setCopied(false), 1800);
   };
 
-  const timeStr = formatTime(item.ts);
-
   return (
-    <div className="message-node user">
-      <div className="bubble msg msg-user">
-        <div className="msg-header">
-          <div className="msg-label">
-            <span className="msg-name">User</span>
-          </div>
-          <div className="msg-meta-right">
-            {timeStr ? <span className="msg-time">{timeStr}</span> : null}
-            <button className="msg-action-btn" onClick={handleCopy} title="复制提示词" type="button">
-              {copied ? '✓ Copied' : 'Copy'}
-            </button>
-          </div>
-        </div>
-        <div className="msg-text">{item.text}</div>
+    <article className="msg-block user intent-host">
+      <div className="msg-user-surface">{item.text}</div>
+      <div className={`intent-actions${copied ? ' is-visible' : ''}`}>
+        <button
+          type="button"
+          className="btn-icon"
+          onClick={handleCopy}
+          aria-label="复制"
+        >
+          <AppIcon name={copied ? 'check' : 'copy'} />
+        </button>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -268,38 +257,16 @@ function ReasoningBox({
   item: Extract<RenderItem, { kind: 'reasoning' }>;
 }): React.ReactElement {
   const [expanded, setExpanded] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
-
-  const handleCopy = (e: React.MouseEvent<HTMLButtonElement>): void => {
-    e.stopPropagation();
-    void navigator.clipboard.writeText(item.text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const timeStr = formatTime(item.ts);
-  const charCount = item.text.length;
 
   return (
-    <div className="reasoning-box">
-      <div className="reasoning-header" onClick={() => setExpanded(!expanded)}>
-        <div className="reasoning-title">
-          <span className="reasoning-arrow">{expanded ? '▼' : '▶'}</span>
-          <span>Thinking Process</span>
-          <span className="reasoning-count">({charCount} chars)</span>
-        </div>
-        <div className="reasoning-actions">
-          {timeStr ? <span className="reasoning-time">{timeStr}</span> : null}
-          <button className="reasoning-copy-btn" onClick={handleCopy} type="button">
-            {copied ? '✓ Copied' : 'Copy'}
-          </button>
-        </div>
+    <div className="tool-row-block">
+      <div className="tool-row-head" onClick={() => setExpanded(!expanded)}>
+        <AppIcon name={expanded ? 'angleDown' : 'angleRight'} />
+        <span className="tool-row-name">推理过程</span>
+        <span className="tool-row-meta">{timeStr}</span>
       </div>
-      {expanded ? (
-        <div className="reasoning-body">
-          <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{item.text}</pre>
-        </div>
-      ) : null}
+      {expanded ? <pre className="tool-pre">{item.text}</pre> : null}
     </div>
   );
 }
@@ -312,73 +279,37 @@ function ToolCard({
   api?: MoziApi;
 }): React.ReactElement {
   const [expanded, setExpanded] = React.useState(false);
-  const [copied, setCopied] = React.useState(false);
-
-  const handleCopyArgs = (e: React.MouseEvent<HTMLButtonElement>): void => {
-    e.stopPropagation();
-    if (item.args != null) {
-      void navigator.clipboard.writeText(JSON.stringify(item.args, null, 2));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   const hasDetails = item.args != null || Boolean(item.summary);
-  const timeStr = formatTime(item.ts);
+  const iconName =
+    item.state === 'error'
+      ? 'alertTriangle'
+      : item.state === 'done'
+        ? 'check'
+        : 'clock';
 
   return (
-    <div className={`tool-card ${item.state}`}>
+    <div className="tool-row-block">
       <div
-        className={`tool-card-title tool-header ${hasDetails ? 'clickable' : ''}`}
+        className="tool-row-head"
         onClick={() => hasDetails && setExpanded(!expanded)}
       >
-        <span className={`tool-icon ${item.state}`}>
-          {item.state === 'error'
-            ? '✗'
-            : item.state === 'done'
-              ? '✓'
-              : item.state === 'running'
-                ? '◐'
-                : '→'}
-        </span>
-        <span className="tool-name">{item.name || item.callId}</span>
-        {item.traceId ? (
-          <span className="trace-tag" title={`Trace ID: ${item.traceId}`}>
-            trace:{item.traceId.slice(-6)}
-          </span>
+        <AppIcon name={iconName} />
+        <span className="tool-row-name">{item.name || item.callId}</span>
+        {item.summary && !expanded ? (
+          <span className="tool-row-summary">{item.summary}</span>
         ) : null}
-        {timeStr ? <span className="tool-time">{timeStr}</span> : null}
-        {item.durationMs != null ? (
-          <span className="tool-duration">{item.durationMs}ms</span>
-        ) : (
-          <span className="tool-duration">{item.state === 'running' ? 'running...' : ''}</span>
-        )}
-        {hasDetails ? <span className="tool-expand-icon">{expanded ? '▲' : '▼'}</span> : null}
+        <span className="tool-row-meta">
+          {item.durationMs != null ? `${item.durationMs}ms` : ''}
+          {hasDetails ? <AppIcon name={expanded ? 'angleUp' : 'angleDown'} /> : null}
+        </span>
       </div>
 
-      {item.summary && !expanded ? <div className="tool-summary">{item.summary}</div> : null}
-
       {expanded ? (
-        <div className="tool-card-body tool-details-body">
+        <div className="tool-row-body">
           {item.args != null ? (
-            <div className="tool-args-section">
-              <div className="tool-section-header">
-                <span>Arguments</span>
-                <button className="tool-copy-btn" onClick={handleCopyArgs} type="button">
-                  {copied ? '✓ Copied' : 'Copy'}
-                </button>
-              </div>
-              <pre className="tool-args-json">{JSON.stringify(item.args, null, 2)}</pre>
-            </div>
+            <pre className="tool-pre">{JSON.stringify(item.args, null, 2)}</pre>
           ) : null}
-          {item.summary ? (
-            <div className="tool-result-section">
-              <div className="tool-section-header">
-                <span>📄 执行输出 (Output)</span>
-              </div>
-              <pre className="tool-result-text">{item.summary}</pre>
-            </div>
-          ) : null}
+          {item.summary ? <pre className="tool-pre">{item.summary}</pre> : null}
         </div>
       ) : null}
 
@@ -387,38 +318,16 @@ function ToolCard({
   );
 }
 
-function UsageRow({ item }: { item: Extract<RenderItem, { kind: 'usage' }> }): React.ReactElement {
-  const timeStr = formatTime(item.ts);
+function UsageRow({
+  item,
+}: {
+  item: Extract<RenderItem, { kind: 'usage' }>;
+}): React.ReactElement {
   return (
-    <div className="usage-row-card">
-      <div className="usage-pill">
-        <span className="usage-icon">⚡</span>
-        <span className="usage-label">本轮消耗</span>
-        <span className="usage-stat">
-          In: <strong>{item.usage.inputTokens.toLocaleString()}</strong>
-        </span>
-        <span className="usage-sep">·</span>
-        <span className="usage-stat">
-          Out: <strong>{item.usage.outputTokens.toLocaleString()}</strong>
-        </span>
-        <span className="usage-sep">·</span>
-        <span className="usage-stat">
-          Total: <strong>{item.usage.totalTokens.toLocaleString()}</strong>
-        </span>
-        {item.steps != null ? (
-          <>
-            <span className="usage-sep">·</span>
-            <span className="usage-stat">{item.steps} 步</span>
-          </>
-        ) : null}
-        {item.usage.costUsd ? (
-          <>
-            <span className="usage-sep">·</span>
-            <span className="usage-cost">${item.usage.costUsd.toFixed(4)}</span>
-          </>
-        ) : null}
-        {timeStr ? <span className="usage-time">{timeStr}</span> : null}
-      </div>
+    <div className="usage-line">
+      <span>{item.usage.totalTokens.toLocaleString()} tokens</span>
+      {item.steps != null ? <span>{item.steps} 步</span> : null}
+      {item.usage.costUsd ? <span>${item.usage.costUsd.toFixed(4)}</span> : null}
     </div>
   );
 }
@@ -442,27 +351,25 @@ function RenderRow({
       return <ToolCard item={item} api={api} />;
     case 'compacted':
       return (
-        <div className="compact-notice">
-          <span>🗜</span> 上下文已压缩：移除 {item.removedTurns} 条，节省 ~{item.savedTokens} tokens
-          {item.ts ? <span className="notice-time">{formatTime(item.ts)}</span> : null}
+        <div className="notice-line">
+          <span>上下文已压缩，节省 {item.savedTokens} tokens</span>
+          <span>{formatTime(item.ts)}</span>
         </div>
       );
     case 'subagent':
       return (
-        <div className="subagent-notice">
-          ◐ 子智能体 {item.subSessionId.split('/').pop()} · {item.state}
-          {item.currentTool ? ` · ${item.currentTool}` : ''}
-          {item.summary ? <div style={{ marginTop: 4, opacity: 0.8 }}>{item.summary}</div> : null}
-          {item.error ? (
-            <div style={{ marginTop: 4, color: 'var(--danger)' }}>{item.error}</div>
-          ) : null}
+        <div className="notice-line">
+          <span>
+            {item.subSessionId.split('/').pop()} · {item.state}
+          </span>
+          {item.currentTool ? <span>{item.currentTool}</span> : null}
         </div>
       );
     case 'notice':
       return (
-        <div className={item.level === 'error' ? 'notice-error' : 'notice-warn'}>
-          {item.text}
-          {item.ts ? <span className="notice-time">{formatTime(item.ts)}</span> : null}
+        <div className="notice-line">
+          <span>{item.text}</span>
+          <span>{formatTime(item.ts)}</span>
         </div>
       );
     case 'usage':
@@ -477,26 +384,30 @@ function RenderRow({
 
 function PlanPanel({
   tasks,
-}: { tasks: Extract<RenderItem, { kind: 'todo' }>['tasks'] }): React.ReactElement {
+}: {
+  tasks: Extract<RenderItem, { kind: 'todo' }>['tasks'];
+}): React.ReactElement {
   return (
-    <div className="side-section">
-      <div className="side-title">📋 计划</div>
+    <section className="side-section">
+      <h2 className="side-title">计划</h2>
       <ul className="plan-list">
-        {tasks.length === 0 ? (
-          <li style={{ fontSize: 13, color: 'var(--text-3)' }}>（无）</li>
-        ) : null}
-        {tasks.map((t) => (
-          <li key={t.id} className="plan-item">
+        {tasks.length === 0 ? <li className="kv-label">暂无</li> : null}
+        {tasks.map((task) => (
+          <li key={task.id} className={`plan-item${task.status === 'done' ? ' done' : ''}`}>
             <span
-              className={`plan-icon ${t.status === 'done' ? 'done' : t.status === 'in_progress' ? 'active' : 'todo'}`}
-            >
-              {t.status === 'done' ? '✓' : t.status === 'in_progress' ? '◐' : '○'}
-            </span>
-            <span className={`plan-text ${t.status === 'done' ? 'done' : ''}`}>{t.title}</span>
+              className={`plan-dot${
+                task.status === 'done'
+                  ? ' done'
+                  : task.status === 'in_progress'
+                    ? ' active'
+                    : ''
+              }`}
+            />
+            <span>{task.title}</span>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
@@ -512,50 +423,51 @@ function ContextPanel({
   used?: number;
   compacted: number;
   dirty: string[];
-  /** 最近轮次用量（turn.completed 的 usage；侧栏次级信息）。 */
   usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
-  /** 当前执行模型。 */
   model?: string;
 }): React.ReactElement {
   const ratio = budget && used ? Math.min(1, used / budget) : 0;
-  const cls = ratio > 0.8 ? 'danger' : ratio > 0.6 ? 'warn' : 'ok';
   const pct = Math.round(ratio * 100);
+
   return (
-    <div className="side-section">
-      <div className="side-title">📊 上下文</div>
+    <section className="side-section">
+      <h2 className="side-title">上下文</h2>
       <div className="budget-bar">
-        <div className={`budget-fill ${cls}`} style={{ width: `${pct}%` }} />
+        <div className="budget-fill" style={{ width: `${pct}%` }} />
       </div>
-      <div className="budget-text">
-        {(used ?? 0).toLocaleString()} / {budget?.toLocaleString() ?? '?'} tokens · 压缩 {compacted}{' '}
-        次
-      </div>
-      {/* 真实数据源：context.usage 事件（used）+ budgetFor（budget）。 */}
-      <div className="context-stats">
+      <div className="kv-list">
+        <div className="kv-row">
+          <span className="kv-label">已用</span>
+          <span className="kv-value">
+            {(used ?? 0).toLocaleString()} / {budget?.toLocaleString() ?? '—'}
+          </span>
+        </div>
+        <div className="kv-row">
+          <span className="kv-label">压缩</span>
+          <span className="kv-value">{compacted}</span>
+        </div>
         {usage ? (
-          <div className="context-stat-row">
-            <span className="context-stat-label">最近轮次</span>
-            <span className="context-stat-value">
-              in {usage.inputTokens.toLocaleString()} · out {usage.outputTokens.toLocaleString()}
-            </span>
+          <div className="kv-row">
+            <span className="kv-label">本轮</span>
+            <span className="kv-value">{usage.totalTokens.toLocaleString()}</span>
           </div>
         ) : null}
         {model ? (
-          <div className="context-stat-row">
-            <span className="context-stat-label">模型</span>
-            <span className="context-stat-value" title={model}>
+          <div className="kv-row">
+            <span className="kv-label">模型</span>
+            <span className="kv-value" title={model}>
               {model}
             </span>
           </div>
         ) : null}
+        {dirty.length > 0 ? (
+          <div className="kv-row">
+            <span className="kv-label">外部变更</span>
+            <span className="kv-value accent">{dirty.length}</span>
+          </div>
+        ) : null}
       </div>
-      {dirty.length > 0 ? (
-        <div className="dirty-warning">
-          ⚠ {dirty.length} 个文件已被外部修改：{dirty.slice(0, 3).join(', ')}
-          {dirty.length > 3 ? '…' : ''}
-        </div>
-      ) : null}
-    </div>
+    </section>
   );
 }
 
@@ -575,12 +487,9 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
   const onScroll = (): void => {
     const el = messagesRef.current;
     if (!el) return;
-    const threshold = 50;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
-    shouldScrollRef.current = atBottom;
+    shouldScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
   };
 
-  // 新消息到达或流式更新时：若用户本来在底部，则自动滚动到底部。
   React.useEffect(() => {
     if (view.items.length > 0 && shouldScrollRef.current) {
       scrollToBottom();
@@ -588,7 +497,6 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
     return undefined;
   }, [view.items, scrollToBottom]);
 
-  // 初始挂载也滚到底部。
   React.useEffect(() => {
     scrollToBottom();
     return undefined;
@@ -597,74 +505,57 @@ export function SessionView(props: SessionViewProps): React.ReactElement {
   return (
     <div className="chat-view">
       <div className="chat-main">
-        <div className="chat-messages timeline-stream" ref={messagesRef} onScroll={onScroll}>
-          {view.items.map((item, i) => (
-            <RenderRow
-              key={item.id === 'update' ? `u-${i}` : `${item.id}-${i}`}
-              item={item}
-              api={props.api}
-            />
-          ))}
-          {view.pendingApprovals.map((it) =>
-            it.kind === 'approval' ? (
-              <ApprovalCard
-                key={it.id}
-                {...(it.agentType ? { agentType: it.agentType } : {})}
-                toolName={it.call.name}
-                reason={it.reason as ApprovalCardProps['reason']}
-                onResolve={(decision, opts) => props.onResolveApproval(it.callId, decision, opts)}
+        <div className="chat-messages" ref={messagesRef} onScroll={onScroll}>
+          <div className="chat-stream-inner">
+            {view.items.map((item, i) => (
+              <RenderRow
+                key={item.id === 'update' ? `u-${i}` : `${item.id}-${i}`}
+                item={item}
+                api={props.api}
               />
-            ) : null,
-          )}
-          {view.subagents.length > 0 ? (
-            <div
-              className="side-section"
-              style={{
-                border: '1px solid rgba(163,113,247,0.2)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 12,
-                marginBottom: 8,
-              }}
-            >
-              <div style={{ fontSize: 12, color: 'var(--info)', marginBottom: 6 }}>
-                子智能体（{view.subagents.length}）
+            ))}
+            {view.pendingApprovals.map((it) =>
+              it.kind === 'approval' ? (
+                <ApprovalCard
+                  key={it.id}
+                  {...(it.agentType ? { agentType: it.agentType } : {})}
+                  toolName={it.call.name}
+                  reason={it.reason as ApprovalCardProps['reason']}
+                  onResolve={(decision, opts) =>
+                    props.onResolveApproval(it.callId, decision, opts)
+                  }
+                />
+              ) : null,
+            )}
+            {view.subagents.length > 0 ? (
+              <div className="tool-row-block">
+                <div className="tool-row-head">
+                  <AppIcon name="cpu" />
+                  <span className="tool-row-name">子智能体</span>
+                  <span className="tool-row-meta">{view.subagents.length}</span>
+                </div>
+                <div className="kv-list">
+                  {view.subagents.map((s: SubAgentNode) => (
+                    <button
+                      type="button"
+                      key={s.subSessionId}
+                      className="kv-row"
+                      onClick={() => props.onOpenSubSession?.(s.subSessionId)}
+                    >
+                      <span className="kv-value">{s.subSessionId.split('/').pop()}</span>
+                      <span className="kv-label">{s.currentTool ?? s.state}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {view.subagents.map((s: SubAgentNode) => (
-                  <li
-                    key={s.subSessionId}
-                    style={{
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                    onClick={() => props.onOpenSubSession?.(s.subSessionId)}
-                  >
-                    <span>{s.state === 'completed' ? '✔' : s.state === 'failed' ? '✗' : '◐'}</span>
-                    <span>{s.subSessionId.split('/').pop()}</span>
-                    <span className="node-type">{s.agentType}</span>
-                    {s.step != null ? (
-                      <span style={{ color: 'var(--text-3)' }}>
-                        {s.step}
-                        {s.maxSteps ? `/${s.maxSteps}` : ''}
-                      </span>
-                    ) : null}
-                    {s.currentTool ? (
-                      <span style={{ color: 'var(--text-3)' }}>· {s.currentTool}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
       </div>
+
       <aside className="chat-side">
         <PlanPanel tasks={todos && todos.kind === 'todo' ? todos.tasks : []} />
         <ContextPanel
-          // 真实数据源：context.usage 事件 → store（used/budget）。
           {...(view.contextBudget != null ? { budget: view.contextBudget } : {})}
           {...(view.contextUsed != null ? { used: view.contextUsed } : {})}
           compacted={compacted}

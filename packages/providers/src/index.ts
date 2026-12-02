@@ -9,3 +9,5 @@ export * from './anthropic.js';
 export * from './gemini.js';
 export * from './message-converter.js';
 export * from './registry.js';
+export * from './smart-router.js';
+export * from './cost-ledger.js';

@@ -104,10 +104,14 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.INVOKE_CHANNELS).toContain('queue:reorder');
     expect(proto.INVOKE_CHANNELS).toContain('pr:list');
     expect(proto.INVOKE_CHANNELS).toContain('companion:getActiveApp');
+    expect(proto.INVOKE_CHANNELS).toContain('companion:toggleMini');
     expect(proto.INVOKE_CHANNELS).toContain('canvas:get');
     expect(proto.INVOKE_CHANNELS).toContain('canvas:update');
+    expect(proto.INVOKE_CHANNELS).toContain('canvas:applyAction');
     expect(proto.INVOKE_CHANNELS).toContain('voice:start');
     expect(proto.INVOKE_CHANNELS).toContain('voice:stop');
+    expect(proto.INVOKE_CHANNELS).toContain('voice:transcribe');
+    expect(proto.INVOKE_CHANNELS).toContain('voice:synthesize');
     expect(proto.INVOKE_CHANNELS).toContain('remote:status');
     expect(proto.INVOKE_CHANNELS).toContain('remote:newPairingCode');
     expect(proto.INVOKE_CHANNELS).toContain('remote:toggle');
@@ -115,7 +119,7 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.INVOKE_CHANNELS).toContain('remote:setMode');
     expect(proto.INVOKE_CHANNELS).toContain('remote:setRelayConfig');
     expect(proto.INVOKE_CHANNELS).toContain('remote:setCustomUrl');
-    expect(proto.INVOKE_CHANNELS.length).toBe(58);
+    expect(proto.INVOKE_CHANNELS.length).toBe(62);
     // send 清单
     expect(proto.SEND_CHANNELS).toContain('engine:event');
     expect(proto.SEND_CHANNELS).toContain('session:status');
@@ -123,6 +127,7 @@ describe('§10.3 IPC 契约：通道清单完整性', () => {
     expect(proto.SEND_CHANNELS).toContain('updater:download-progress');
     expect(proto.SEND_CHANNELS).toContain('schedule:changed');
     expect(proto.SEND_CHANNELS).toContain('remote:changed');
+    expect(proto.SEND_CHANNELS).toContain('companion:hotkey');
   });
 
   it('IpcBridge 注册全部 invoke handler（无遗漏）', async () => {

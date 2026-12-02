@@ -1,6 +1,6 @@
 {
   "name": "@mozi/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "homepage": "https://gitee.com/JingRuirui/mozi-agent",
   "author": {
     "name": "Mozi Team",
@@ -33,11 +33,16 @@
     "package:linux": "node scripts/package.mjs --linux"
   },
   "dependencies": {
+    "@fontsource/geist": "5.3.0",
+    "@fontsource/geist-mono": "5.3.0",
     "@mozi/core": "workspace:*",
+    "@mozi/mcp-client": "workspace:*",
     "@mozi/protocol": "workspace:*",
     "@mozi/providers": "workspace:*",
     "@mozi/shared": "workspace:*",
+    "@mozi/skills": "workspace:*",
     "@mozi/tools": "workspace:*",
+    "reicon-react": "1.2.6",
     "ws": "^8.23.0"
   },
   "optionalDependencies": {

@@ -1,0 +1,78 @@
+{
+  "name": "@mozi/vscode-extension",
+  "displayName": "Mozi Coding Agent",
+  "version": "0.2.0",
+  "description": "VS Code companion extension for Mozi (墨子) — connects to mozi daemon for sidebar chat, inline CodeLens, selection context sync, and diagnostic auto-fix.",
+  "publisher": "mozi-team",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/extension.js",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["AI", "Programming Languages", "Other"],
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "mozi-sidebar",
+          "title": "Mozi",
+          "icon": "media/mozi-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "mozi-sidebar": [
+        {
+          "type": "webview",
+          "id": "mozi.chatView",
+          "name": "Mozi Companion"
+        }
+      ]
+    },
+    "commands": [
+      { "command": "mozi.openChat", "title": "Mozi: 打开伴侣对话" },
+      { "command": "mozi.explainSelection", "title": "Mozi: 解释选区代码" },
+      { "command": "mozi.refactorSelection", "title": "Mozi: 重构选区代码" },
+      { "command": "mozi.generateTests", "title": "Mozi: 为选区生成单元测试" },
+      { "command": "mozi.fixDiagnostic", "title": "Mozi: 修复当前编译诊断错误" },
+      { "command": "mozi.startDaemon", "title": "Mozi: 启动或重连本地守护进程" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "command": "mozi.explainSelection", "when": "editorHasSelection", "group": "mozi@1" },
+        { "command": "mozi.refactorSelection", "when": "editorHasSelection", "group": "mozi@2" },
+        { "command": "mozi.generateTests", "when": "editorHasSelection", "group": "mozi@3" },
+        { "command": "mozi.fixDiagnostic", "group": "mozi@4" }
+      ]
+    },
+    "configuration": {
+      "title": "Mozi",
+      "properties": {
+        "mozi.daemon.port": {
+          "type": "number",
+          "default": 40880,
+          "description": "Local Mozi daemon HTTP RPC port"
+        },
+        "mozi.codelens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inline Mozi CodeLens quick actions on functions and diagnostics"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mozi/protocol": "workspace:*",
+    "@mozi/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.8"
+  }
+}

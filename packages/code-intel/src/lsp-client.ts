@@ -36,8 +36,14 @@ export class LspClient {
         this.handleData(chunk.toString('utf8'));
       });
 
-      this.process.on('error', () => {
+      this.process.on('error', (err) => {
         this.process = null;
+        this.rejectAllPending(err);
+      });
+      this.process.on('exit', (code) => {
+        this.process = null;
+        this.initialized = false;
+        this.rejectAllPending(new Error(`LSP process exited early (code=${code ?? 'null'})`));
       });
 
       // 发送 initialize
@@ -124,6 +130,13 @@ export class LspClient {
       }
       this.process.kill();
       this.process = null;
+    }
+    this.pendingRequests.clear();
+  }
+
+  private rejectAllPending(err: Error): void {
+    for (const [, p] of this.pendingRequests.entries()) {
+      p.reject(err);
     }
     this.pendingRequests.clear();
   }

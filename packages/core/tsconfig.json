@@ -7,7 +7,10 @@
     "baseUrl": ".",
     "paths": {
       "@mozi/sandbox": ["../sandbox/dist/index.d.ts"],
-      "@mozi/mcp-client": ["../mcp-client/dist/index.d.ts"]
+      "@mozi/mcp-client": ["../mcp-client/dist/index.d.ts"],
+      "@mozi/skills": ["../skills/dist/index.d.ts"],
+      "@mozi/test-runner": ["../test-runner/dist/index.d.ts"],
+      "@mozi/workflow": ["../workflow/dist/index.d.ts"]
     }
   },
   "include": ["src"],
@@ -33,6 +36,15 @@
     },
     {
       "path": "../mcp-client"
+    },
+    {
+      "path": "../skills"
+    },
+    {
+      "path": "../test-runner"
+    },
+    {
+      "path": "../workflow"
     }
   ]
 }

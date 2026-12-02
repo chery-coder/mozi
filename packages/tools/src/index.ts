@@ -28,4 +28,5 @@ export * from './computer-use.js';
 export * from './webmcp.js';
 export * from './code-intel.js';
 export * from './test-runner.js';
+export * from './workflow.js';
 

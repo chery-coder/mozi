@@ -1,6 +1,6 @@
 {
   "name": "mozi",
-  "version": "0.0.0",
+  "version": "0.2.0",
   "description": "Mozi CLI — the coding agent that lives in your terminal.",
   "license": "MIT",
   "type": "module",

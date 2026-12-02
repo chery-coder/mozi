@@ -22,6 +22,7 @@ import {
 import { ToolRegistry } from '@mozi/tools';
 import { AgentService } from './agent-service.js';
 import { BrowserRegistry } from './browser-registry.js';
+import { CanvasService } from './canvas-service.js';
 import { DiffReviewService } from './diff-service.js';
 import {
   ElectronChannelServer,
@@ -33,6 +34,7 @@ import { McpManager } from './mcp-manager.js';
 import { RemoteGatewayServer } from './remote-gateway.js';
 import { type SafeStorageLike, SettingsStore } from './settings-store.js';
 import { TaskSchedulerHost } from './tasks-host.js';
+import { VoiceCompanionService } from './voice-service.js';
 
 /** 默认系统托盘图标（16×16 内嵌 PNG，蓝紫渐变 + 白色 M）。 */
 const DEFAULT_TRAY_ICON_DATA_URL =
@@ -98,6 +100,11 @@ export interface ElectronModule {
   BrowserView?: new (opts: {
     webPreferences: { nodeIntegration: boolean; contextIsolation: boolean };
   }) => unknown;
+  /** 全局快捷键注册器（Alt+Space 唤起伴侣浮窗、Ctrl+Shift+M 贴边置顶伴随模式）。 */
+  globalShortcut?: {
+    register(accelerator: string, callback: () => void): boolean;
+    unregisterAll(): void;
+  };
 }
 
 /** Electron `desktopCapturer` 返回的单个捕获源（最小契约）。 */
@@ -149,6 +156,9 @@ export interface ElectronBrowserWindow extends WebContentsLike {
   show(): void;
   isMinimized(): boolean;
   restore(): void;
+  setAlwaysOnTop?(flag: boolean, level?: string): void;
+  getBounds?(): { x: number; y: number; width: number; height: number };
+  setBounds?(bounds: { x: number; y: number; width: number; height: number }): void;
   webContents: WebContentsLike;
 }
 
@@ -490,9 +500,31 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     return { ok: true, path: r.filePath };
   };
 
+  const sharedCanvas = new CanvasService({ storageDir: path.join(userData, 'canvas') });
+  const sharedVoice = new VoiceCompanionService({
+    resolveConfig: () => {
+      const providers = settings.listProviders();
+      const openaiLike = providers.find(
+        (p) =>
+          p.hasApiKey &&
+          p.baseUrl &&
+          (!p.apiFormat || p.apiFormat === 'openai' || p.apiFormat === 'openai-responses'),
+      );
+      if (!openaiLike) return {};
+      return {
+        baseUrl: openaiLike.baseUrl,
+        apiKey: settings.getApiKey(openaiLike.id),
+      };
+    },
+  });
+
   const remoteGateway = new RemoteGatewayServer({
     service,
     settings,
+    diff,
+    mcp,
+    canvas: sharedCanvas,
+    voice: sharedVoice,
     tasks: tasksHost,
     userDataDir: userData,
     onStateChange: () => {
@@ -505,6 +537,33 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     console.warn('[RemoteGateway] 启动失败:', err);
   });
 
+  let miniMode = false;
+  let normalBounds: { x: number; y: number; width: number; height: number } | null = null;
+
+  const toggleMiniMode = (force?: boolean): boolean => {
+    const win = windows[0];
+    const next = typeof force === 'boolean' ? force : !miniMode;
+    miniMode = next;
+    if (win && !win.isDestroyed()) {
+      win.setAlwaysOnTop?.(next, 'floating');
+      if (next && win.setBounds && electron.screen) {
+        if (win.getBounds) normalBounds = win.getBounds();
+        const display = electron.screen.getPrimaryDisplay();
+        const w = 360;
+        const h = Math.max(560, display.size.height - 80);
+        win.setBounds({ x: Math.max(0, display.size.width - w - 16), y: 40, width: w, height: h });
+      } else if (!next && normalBounds && win.setBounds) {
+        win.setBounds(normalBounds);
+      }
+    }
+    try {
+      channel.send('companion:hotkey', { action: 'toggle_mini', mini: miniMode });
+    } catch {
+      // ignore if window not ready
+    }
+    return miniMode;
+  };
+
   bridge = new IpcBridge({
     service,
     settings,
@@ -512,6 +571,9 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
     mcp,
     channel,
     remoteGateway,
+    canvasService: sharedCanvas,
+    voiceService: sharedVoice,
+    toggleMiniMode,
     // provider 增删改后实时重建注册表（registry 实例不变，Map 原地更新，
     // 已创建会话的引擎引用同一实例，即刻生效）。
     onProvidersChanged: rebuildProviders,
@@ -628,6 +690,11 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
   };
 
   const shutdown = async (): Promise<void> => {
+    try {
+      electron.globalShortcut?.unregisterAll();
+    } catch {
+      // ignore
+    }
     tasksHost.stop();
     await remoteGateway.stop();
     await service.shutdown(10_000); // 全部会话 flush + abort（10s 上限）
@@ -649,6 +716,27 @@ export async function boot(opts: BootOptions): Promise<BootedApp> {
   // 启动即创建托盘（切换到「关闭到托盘」后立即可见）；创建失败不阻塞。
   createTray();
   createWindow();
+
+  // Phase 3：注册全局伴侣热键（Alt/Option+Space 唤起浮窗；Ctrl/Cmd+Shift+M 贴边伴随模式）
+  if (electron.globalShortcut) {
+    try {
+      electron.globalShortcut.register('Alt+Space', () => {
+        showMainWindow();
+        try {
+          channel.send('companion:hotkey', { action: 'quick_prompt' });
+        } catch {
+          // ignore
+        }
+      });
+      electron.globalShortcut.register('CommandOrControl+Shift+M', () => {
+        showMainWindow();
+        toggleMiniMode();
+      });
+    } catch {
+      // 全局快捷键被系统占用时不阻断主流程
+    }
+  }
+
   return { service, bridge, settings, diff, mcp, remoteGateway, createWindow, shutdown };
 }
 

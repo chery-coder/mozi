@@ -83,8 +83,34 @@ export interface ToolContext {
   vision?: VisionAccess;
   /** 浏览器访问（内置浏览器；未注入时 browser 工具返回明确错误）。 */
   browser?: BrowserAccess;
+  /** 工作流与投机竞速访问（由 core 注入；未注入时 run_workflow/race_solutions 返回明确错误）。 */
+  workflow?: WorkflowAccess;
   /** 工具内部产生的旁路事件（如 subagent.progress）。 */
   emit?: (e: AgentEvent) => void;
+}
+
+/** 工作流与投机竞速工具契约（由 core 实现，避免 tools 反向依赖 core/workflow）。 */
+export interface WorkflowAccess {
+  runWorkflow(input: {
+    workflowId?: string;
+    definitionJson?: string;
+  }): Promise<{
+    workflowId: string;
+    status: 'completed' | 'failed' | 'aborted';
+    summary: string;
+    durationMs: number;
+  }>;
+  listWorkflows(): Array<{ id: string; name: string; stageCount: number; description?: string }>;
+  raceSolutions(input: {
+    candidates: Array<{ id: string; strategyName: string; prompt: string }>;
+    testCommand?: string;
+    applyWinner?: boolean;
+  }): Promise<{
+    winnerCandidateId: string;
+    winnerBranch: string;
+    appliedWinner: boolean;
+    summary: string;
+  }>;
 }
 
 /** 内置浏览器访问契约：由桌面端 Electron BrowserView 或 CLI HTTP fetch 实现。 */

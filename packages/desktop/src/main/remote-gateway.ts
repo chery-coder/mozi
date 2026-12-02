@@ -9,33 +9,53 @@
  *   5. 将移动端 invoke 指令路由到桌面 AgentService / SettingsStore / TasksHost。
  *   6. 将桌面端实时事件（LLM 思考流、工具调用、审批通知、状态变化）毫秒级推送到所有连接的移动端。
  */
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { loadWorkspaceWorkflows } from '@mozi/core';
 import {
+  type AuditQueryRequest,
+  type DevicePermissions,
   type DeviceRecord,
   DeviceRegistry,
   type DeviceRegistryIO,
+  type McpAddRequest,
   PAIRING_TTL_MS,
+  type PartialApplyRequest,
   PairingService,
   type RemoteFrame,
   type RemoteGatewayStatus,
   RemoteNode,
   type RemotePush,
   type RemoteTransport,
+  type ScheduleCreateRequest,
 } from '@mozi/protocol';
+import type { PolicyMode } from '@mozi/shared';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AgentService } from './agent-service.js';
+import { CanvasService } from './canvas-service.js';
+import type { DiffReviewService } from './diff-service.js';
+import type { McpManager } from './mcp-manager.js';
 import type { SettingsStore } from './settings-store.js';
+import { listSkills } from './skill-scanner.js';
 import type { TaskSchedulerHost } from './tasks-host.js';
+import { VoiceCompanionService } from './voice-service.js';
+
+const execFileAsync = promisify(execFile);
 
 export type { RemoteGatewayStatus };
 
 export interface RemoteGatewayDeps {
   service: AgentService;
   settings: SettingsStore;
+  diff?: DiffReviewService;
+  mcp?: McpManager;
+  canvas?: CanvasService;
+  voice?: VoiceCompanionService;
   tasks?: TaskSchedulerHost;
   userDataDir: string;
   port?: number;
@@ -76,9 +96,30 @@ export class RemoteGatewayServer {
   private relayWs: WebSocket | null = null;
   private relayConnected = false;
   private relayReconnectTimer: NodeJS.Timeout | null = null;
+  private readonly canvasService: CanvasService;
+  private readonly voiceService: VoiceCompanionService;
 
   constructor(private readonly deps: RemoteGatewayDeps) {
     this.port = deps.port ?? 8787;
+    this.canvasService = deps.canvas ?? new CanvasService({ storageDir: path.join(deps.userDataDir, 'canvas') });
+    this.voiceService =
+      deps.voice ??
+      new VoiceCompanionService({
+        resolveConfig: () => {
+          const providers = deps.settings.listProviders();
+          const openaiLike = providers.find(
+            (p) =>
+              p.hasApiKey &&
+              p.baseUrl &&
+              (!p.apiFormat || p.apiFormat === 'openai' || p.apiFormat === 'openai-responses'),
+          );
+          if (!openaiLike) return {};
+          return {
+            baseUrl: openaiLike.baseUrl,
+            apiKey: deps.settings.getApiKey(openaiLike.id),
+          };
+        },
+      });
 
     // 确定稳定的节点 ID
     const nodeHash = createHash('sha256')
@@ -544,7 +585,18 @@ export class RemoteGatewayServer {
       (req: any) => service.list().find((s) => s.id === req?.sessionId) ?? null,
     );
     node.handle('session:create', async (req: any) => {
-      const summary = await service.create(req);
+      const summary = await service.create(req ?? {});
+      return { ok: true, sessionId: summary.id, summary };
+    });
+    node.handle('session:delete', async (req: any) => {
+      const sid = req?.sessionId;
+      if (!sid) return { ok: false, error: 'sessionId required' };
+      return service.delete(sid);
+    });
+    node.handle('session:fork', async (req: any) => {
+      const sid = req?.sessionId;
+      if (!sid) return { ok: false, error: 'sessionId required' };
+      const summary = await service.fork(sid, req?.atEventIndex);
       return { ok: true, sessionId: summary.id, summary };
     });
     node.handle('session:resume', async (req: any) => {
@@ -555,10 +607,23 @@ export class RemoteGatewayServer {
       }
       return { ok: false, error: 'Session not found' };
     });
+    node.handle('session:setWorkspace', async (req: any) => {
+      const sid = String(req?.sessionId ?? '');
+      const ws = String(req?.workspaceRoot ?? '').trim();
+      if (!sid || !ws) return { ok: false, error: 'sessionId and workspaceRoot are required' };
+      return service.setWorkspace(sid, ws);
+    });
 
-    // 执行任务
+    // 执行任务（注入当前设置中的策略模式，保持与桌面 IpcBridge 一致）
     node.handle('run:start', (req: any) => {
-      return service.start(req);
+      const overrides = {
+        ...(req?.overrides ?? {}),
+        policy: req?.overrides?.policy ?? {
+          mode: settings.policyMode(),
+          rules: [...settings.sessionAllowRules(req?.sessionId), ...settings.policyRules()],
+        },
+      };
+      return service.start({ ...req, overrides });
     });
 
     // 审批决断
@@ -584,23 +649,263 @@ export class RemoteGatewayServer {
     // 终止执行
     node.handle('engine:abort', (req: any) => service.abort(req));
 
-    // 配置与状态
-    node.handle('config:get', () => ({ ok: true, config: settings.getAll() }));
+    // 配置、模型与安全策略（脱敏，密钥永不出主进程）
+    node.handle('config:get', () => ({
+      ok: true,
+      config: settings.getAll(),
+      providers: settings.listProviders(),
+      policyMode: settings.policyMode(),
+    }));
+    node.handle('config:listProviders', () => settings.listProviders());
+    node.handle('config:setModel', (req: any) => {
+      const model = String(req?.defaultModel ?? req?.model ?? '').trim();
+      if (!model) return { ok: false, error: 'model is required' };
+      settings.applyPatch({ defaultModel: model });
+      return { ok: true, defaultModel: model };
+    });
+    node.handle('config:set', (req: any) => {
+      const patch = (req?.patch ?? req ?? {}) as Record<string, unknown>;
+      if (
+        patch.policyMode === 'readonly' ||
+        patch.policyMode === 'auto' ||
+        patch.policyMode === 'full-auto'
+      ) {
+        settings.setPolicyMode(patch.policyMode as PolicyMode);
+      }
+      if (typeof patch.defaultModel === 'string' && patch.defaultModel.trim()) {
+        settings.applyPatch({ defaultModel: patch.defaultModel.trim() });
+      }
+      return {
+        ok: true,
+        policyMode: settings.policyMode(),
+        providers: settings.listProviders(),
+      };
+    });
 
-    // 定时任务
+    // ── Canvas 画板同步（与桌面 IpcBridge 共享同一 CanvasService）──
+    node.handle('canvas:get', (req: any) => this.canvasService.get(String(req?.sessionId ?? '')));
+    node.handle('canvas:update', (req: any) => {
+      const doc = this.canvasService.update(
+        String(req?.sessionId ?? ''),
+        String(req?.content ?? ''),
+        req?.patchDescription ?? 'Mobile Edit',
+        { title: req?.title, language: req?.language },
+      );
+      this.broadcastToAll('canvas:updated', doc, doc.sessionId);
+      return doc;
+    });
+    node.handle('canvas:applyAction', (req: any) => {
+      const sid = String(req?.sessionId ?? '');
+      const doc = this.canvasService.get(sid);
+      const actionMap: Record<string, string> = {
+        refactor: '请仅重构以下 Canvas 选区代码，提升可读性与健壮性：',
+        add_types: '请为以下 Canvas 选区代码补充完整严格的类型注解：',
+        explain: '请逐行解释以下 Canvas 选区代码的逻辑与边界条件：',
+        custom: String(req?.instruction || '请优化以下 Canvas 选区代码：'),
+      };
+      const prompt = [
+        actionMap[String(req?.action ?? 'custom')] ?? actionMap.custom,
+        doc ? `[Canvas: ${doc.title} v${doc.version} (${doc.language})]` : '',
+        '```' + (doc?.language ?? ''),
+        String(req?.selectedText ?? ''),
+        '```',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const res = service.start({ sessionId: sid, text: prompt });
+      return res.accepted
+        ? { ok: true, runId: res.runId }
+        : { ok: false, error: res.error?.message || 'Canvas action rejected' };
+    });
+
+    // ── 语音伴随（STT / TTS）──
+    node.handle('voice:start', () => this.voiceService.start());
+    node.handle('voice:stop', () => this.voiceService.stop());
+    node.handle('voice:transcribe', async (req: any) =>
+      this.voiceService.transcribe({
+        audioBase64: String(req?.audioBase64 ?? ''),
+        mimeType: req?.mimeType,
+        language: req?.language,
+      }),
+    );
+    node.handle('voice:synthesize', async (req: any) =>
+      this.voiceService.synthesize({
+        text: String(req?.text ?? ''),
+        voice: req?.voice,
+      }),
+    );
+
+    // ── 技能与工作流 ──
+    const resolveWorkspace = (sessionId?: string): string => {
+      if (sessionId) {
+        const s = service.list().find((x) => x.id === sessionId);
+        if (s?.workspace) return s.workspace;
+      }
+      return service.list()[0]?.workspace ?? process.cwd();
+    };
+    node.handle('skills:list', (req: any) => listSkills(resolveWorkspace(req?.sessionId)));
+    node.handle('workflow:list', (req: any) =>
+      loadWorkspaceWorkflows(resolveWorkspace(req?.sessionId)).map((w) => ({
+        id: w.id,
+        name: w.name,
+        stageCount: w.stages.length,
+        ...(w.description ? { description: w.description } : {}),
+      })),
+    );
+    node.handle('workflow:run', (req: any) => {
+      const sid = String(req?.sessionId ?? service.list()[0]?.id ?? '');
+      const wfId = String(req?.workflowId ?? '');
+      if (!sid || !wfId) return { ok: false, error: 'sessionId and workflowId are required' };
+      const res = service.start({
+        sessionId: sid,
+        text: `请调用 run_workflow 工具执行工作流 "${wfId}" 并汇报各阶段结果。`,
+      });
+      return res.accepted
+        ? { ok: true, runId: res.runId }
+        : { ok: false, error: res.error?.message || 'Workflow start rejected' };
+    });
+
+    // ── 逐 Hunk 真实 Diff 应用 ──
+    node.handle('diff:applyPartial', (req: unknown) => {
+      if (!this.deps.diff) return { ok: false, applied: 0, error: 'DiffReviewService unavailable' };
+      return this.deps.diff.applyPartial(req as PartialApplyRequest);
+    });
+
+    // ── MCP 插件全量管理 ──
+    const mcp = this.deps.mcp;
+    node.handle('mcp:list', () => mcp?.list() ?? []);
+    node.handle('mcp:add', async (req: unknown) => {
+      if (!mcp) return { ok: false, error: 'MCP manager unavailable' };
+      return mcp.add(req as McpAddRequest);
+    });
+    node.handle('mcp:remove', async (req: any) => {
+      if (!mcp) return { ok: false, error: 'MCP manager unavailable' };
+      return mcp.remove(String(req?.id ?? ''));
+    });
+    node.handle('mcp:restart', async (req: any) => {
+      if (!mcp) return { ok: false, error: 'MCP manager unavailable' };
+      return mcp.restart(String(req?.id ?? ''));
+    });
+    node.handle('mcp:getConfig', () => ({ ok: true, servers: mcp?.config() ?? [] }));
+    node.handle('mcp:setConfig', async (req: any) => {
+      if (!mcp) return { ok: false, error: 'MCP manager unavailable' };
+      if (!Array.isArray(req?.servers)) return { ok: false, error: 'servers must be an array' };
+      return mcp.replaceAll(req.servers);
+    });
+
+    // ── Dashboard 统计与审计查询 ──
+    node.handle('dashboard:stats', () => service.dashboard());
+    node.handle('audit:query', (req: unknown) => service.audit((req ?? {}) as AuditQueryRequest));
+
+    // ── 排队队列与 Pull Requests ──
+    node.handle('queue:list', (req: any) => service.getQueue(String(req?.sessionId ?? '')));
+    node.handle('queue:update', (req: any) =>
+      service.updateQueueItem(String(req?.sessionId ?? ''), String(req?.queueId ?? ''), String(req?.text ?? '')),
+    );
+    node.handle('queue:remove', (req: any) =>
+      service.removeQueueItem(String(req?.sessionId ?? ''), String(req?.queueId ?? '')),
+    );
+    node.handle('queue:reorder', (req: any) =>
+      service.reorderQueue(
+        String(req?.sessionId ?? ''),
+        Array.isArray(req?.queueIds) ? (req.queueIds as string[]) : [],
+      ),
+    );
+    node.handle('pr:list', async (req: any) => {
+      const ws = req?.workspacePath || resolveWorkspace(req?.sessionId);
+      try {
+        const { stdout } = await execFileAsync(
+          'gh',
+          [
+            'pr',
+            'list',
+            '--limit',
+            '20',
+            '--json',
+            'number,title,headRefName,state,isDraft,additions,deletions,changedFiles,author,updatedAt,url',
+          ],
+          { cwd: ws, timeout: 10_000, encoding: 'utf8' },
+        );
+        const rows = JSON.parse(stdout || '[]') as Array<Record<string, any>>;
+        return {
+          ok: true,
+          workspacePath: ws,
+          prs: rows.map((r) => ({
+            id: Number(r.number ?? 0),
+            title: String(r.title ?? ''),
+            branch: String(r.headRefName ?? ''),
+            status: r.isDraft
+              ? 'draft'
+              : String(r.state ?? 'OPEN').toLowerCase(),
+            additions: Number(r.additions ?? 0),
+            deletions: Number(r.deletions ?? 0),
+            changedFiles: Number(r.changedFiles ?? 0),
+            author: String(r.author?.login ?? 'unknown'),
+            updatedAt: String(r.updatedAt ?? ''),
+            url: r.url ? String(r.url) : undefined,
+          })),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          prs: [],
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    });
+
+    // ── 定时任务（修复移动端 taskId 与桌面 id 参数统一 + enable/disable 幂等语义）──
+    const resolveTaskId = (req: any): string => String(req?.id ?? req?.taskId ?? '');
+    const setTaskEnabledIdempotent = (id: string, desired: boolean) => {
+      if (!tasks || !id) return { ok: false, error: 'task id required' };
+      const cur = tasks.list().find((t) => t.id === id);
+      if (!cur) return { ok: false, error: `task not found: ${id}` };
+      if (cur.enabled === desired) return { ok: true, task: cur };
+      return tasks.toggle(id);
+    };
     node.handle('task:list', () => tasks?.list() ?? []);
     node.handle('schedule:list', () => tasks?.list() ?? []);
-    node.handle('task:run', (req: any) => tasks?.runNow(req?.id));
-    node.handle('schedule:runNow', (req: any) => tasks?.runNow(req?.id));
-    node.handle('task:enable', (req: any) => tasks?.toggle(req?.id));
-    node.handle('task:disable', (req: any) => tasks?.toggle(req?.id));
-    node.handle('schedule:toggle', (req: any) => tasks?.toggle(req?.id));
+    const createScheduleTask = (req: unknown) => {
+      if (!tasks) return { ok: false, error: '定时任务宿主不可用' };
+      const body = (req ?? {}) as Partial<ScheduleCreateRequest>;
+      return tasks.create({
+        name: String(body.name ?? '未命名任务'),
+        cron: String(body.cron ?? '0 9 * * *'),
+        prompt: String(body.prompt ?? ''),
+        workspace: body.workspace || resolveWorkspace(),
+        ...(body.model ? { model: body.model } : {}),
+        ...(body.artifact ? { artifact: body.artifact } : {}),
+        ...(body.policyMode ? { policyMode: body.policyMode } : {}),
+        ...(typeof body.notify === 'boolean' ? { notify: body.notify } : {}),
+      });
+    };
+    node.handle('task:create', createScheduleTask);
+    node.handle('schedule:create', createScheduleTask);
+    node.handle('task:delete', (req: any) =>
+      tasks ? tasks.remove(resolveTaskId(req)) : { ok: false, error: '定时任务宿主不可用' },
+    );
+    node.handle('schedule:delete', (req: any) =>
+      tasks ? tasks.remove(resolveTaskId(req)) : { ok: false, error: '定时任务宿主不可用' },
+    );
+    node.handle('task:run', (req: any) => tasks?.runNow(resolveTaskId(req)));
+    node.handle('schedule:runNow', (req: any) => tasks?.runNow(resolveTaskId(req)));
+    node.handle('task:enable', (req: any) => setTaskEnabledIdempotent(resolveTaskId(req), true));
+    node.handle('task:disable', (req: any) => setTaskEnabledIdempotent(resolveTaskId(req), false));
+    node.handle('schedule:toggle', (req: any) => tasks?.toggle(resolveTaskId(req)));
 
-    // 设备管理
+    // 设备管理与权限控制
     node.handle('device:list', () => this.registry.list());
     node.handle('device:revoke', (req: any) => ({ ok: this.registry.revoke(req.deviceId) }));
     node.handle('device:rename', (req: any) => ({
       ok: this.registry.rename(req.deviceId, req.name),
     }));
+    node.handle('device:setPermissions', (req: any) => {
+      const updated = this.registry.setPermissions(
+        String(req?.deviceId ?? ''),
+        (req?.permissions ?? {}) as Partial<DevicePermissions>,
+      );
+      if (updated) this.notifyState();
+      return updated ? { ok: true, device: updated } : { ok: false, error: 'Device not found' };
+    });
   }
 }

@@ -1,20 +1,14 @@
 /**
- * 自定义下拉框（替换原生 <select>）。
- * - 触发器：显示当前选中项 + 下拉箭头
- * - 弹层：绝对定位选项列表，支持 hover / 选中态 / 右侧浅色说明文字
- * - 交互：点击外部关闭、Esc 关闭
- * - 样式：全部走全局 CSS 变量（styles.css 的 .mozi-select-*），随主题切换
+ * 自定义下拉框（替换原生 <select>），严格遵循 Geist + Reicon + 4px 栅格规范。
  */
 import * as React from 'react';
+import { AppIcon } from './AppIcon.js';
 
 export interface SelectOption {
   value: string;
   label: string;
-  /** 选项右侧的浅色说明（如示例 Base URL）。 */
   hint?: string;
-  /** 选项下方的次级说明行。 */
   sub?: string;
-  /** 分组标题：同组选项连续渲染在标题下方（如模型选择器按提供商分组）。 */
   group?: string;
 }
 
@@ -22,13 +16,10 @@ export interface SelectProps {
   value: string;
   options: SelectOption[];
   onChange: (value: string) => void;
-  /** 未选中时的占位文本（也用于空列表提示）。 */
   placeholder?: string;
   disabled?: boolean;
   style?: React.CSSProperties;
-  /** 触发器最小宽度（px）。 */
   minWidth?: number;
-  /** 弹层右对齐（组件贴近屏幕右缘时防止溢出）。 */
   alignRight?: boolean;
 }
 
@@ -38,7 +29,7 @@ export function Select(props: SelectProps): React.ReactElement {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     const onDoc = (e: MouseEvent): void => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
@@ -54,14 +45,12 @@ export function Select(props: SelectProps): React.ReactElement {
   }, [open]);
 
   const current = options.find((o) => o.value === value);
-  // 分组选项：触发器显示「分组 — 标签」（如模型选择器「deepseek — deepseek-chat」）。
   const triggerLabel = current
     ? current.group !== undefined
-      ? `${current.group} — ${current.label}`
+      ? `${current.group} / ${current.label}`
       : current.label
     : (placeholder ?? '');
 
-  // 分组渲染：相邻同 group 的选项之间插入一次分组标题（不可选）。
   const renderOptions = (): Array<React.ReactElement> => {
     const out: Array<React.ReactElement> = [];
     let lastGroup: string | undefined;
@@ -74,23 +63,21 @@ export function Select(props: SelectProps): React.ReactElement {
         );
       }
       lastGroup = o.group;
+      const isSelected = o.value === value;
       out.push(
         <button
           type="button"
           key={o.value}
           role="option"
-          aria-selected={o.value === value}
-          className={`mozi-select-option${o.value === value ? ' active' : ''}`}
+          aria-selected={isSelected}
+          className={`mozi-select-option${isSelected ? ' active' : ''}`}
           onClick={() => {
             onChange(o.value);
             setOpen(false);
           }}
         >
-          <span className="mozi-select-option-main">
-            <span className="mozi-select-option-label">{o.label}</span>
-            {o.hint ? <span className="mozi-select-option-hint">{o.hint}</span> : null}
-          </span>
-          {o.sub ? <span className="mozi-select-option-sub">{o.sub}</span> : null}
+          <span className="mozi-select-option-label">{o.label}</span>
+          {isSelected ? <AppIcon name="check" /> : null}
         </button>,
       );
     }
@@ -114,8 +101,8 @@ export function Select(props: SelectProps): React.ReactElement {
         }}
       >
         <span className={`mozi-select-label${current ? '' : ' placeholder'}`}>{triggerLabel}</span>
-        <span className="mozi-select-caret" aria-hidden="true">
-          ▾
+        <span className="mozi-select-caret">
+          <AppIcon name="angleDown" />
         </span>
       </button>
       {open ? (

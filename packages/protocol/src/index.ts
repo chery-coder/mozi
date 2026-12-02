@@ -479,10 +479,32 @@ export interface InvokeChannels {
     error?: string;
   };
   'companion:getActiveApp': () => ActiveAppContext;
+  'companion:toggleMini': (req?: { enabled?: boolean }) => { mini: boolean };
   'canvas:get': (req: { sessionId: string }) => CanvasDocument | null;
-  'canvas:update': (req: { sessionId: string; content: string; patchDescription?: string }) => CanvasDocument;
-  'voice:start': () => { ok: boolean };
+  'canvas:update': (req: {
+    sessionId: string;
+    content: string;
+    patchDescription?: string;
+    title?: string;
+    language?: string;
+  }) => CanvasDocument;
+  'canvas:applyAction': (req: {
+    sessionId: string;
+    action: 'refactor' | 'add_types' | 'explain' | 'custom';
+    selectedText: string;
+    instruction?: string;
+  }) => { ok: boolean; runId?: string; error?: string };
+  'voice:start': () => { ok: boolean; configured?: boolean; provider?: string; error?: string };
   'voice:stop': () => { ok: boolean };
+  'voice:transcribe': (req: {
+    audioBase64: string;
+    mimeType?: string;
+    language?: string;
+  }) => { ok: boolean; text?: string; error?: string };
+  'voice:synthesize': (req: {
+    text: string;
+    voice?: string;
+  }) => { ok: boolean; audioBase64?: string; mimeType?: string; error?: string };
   'schedule:delete': (req: { id: string }) => { ok: boolean; error?: string };
   'schedule:runNow': (req: { id: string }) => { ok: boolean; error?: string };
   // 排队队列（Prompt Queue）
@@ -539,6 +561,8 @@ export type SendChannelMap = {
   'schedule:changed': Record<string, never>;
   /** 移动端互联网关状态变更 */
   'remote:changed': RemoteGatewayStatus;
+  /** 全局快捷键触发伴侣交互（Alt+Space 浮窗 / Ctrl+Shift+M 贴边伴随）。 */
+  'companion:hotkey': { action: 'quick_prompt' | 'toggle_mini'; mini?: boolean };
 };
 
 export type SendChannel = keyof SendChannelMap;
@@ -592,10 +616,14 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'queue:reorder',
   'pr:list',
   'companion:getActiveApp',
+  'companion:toggleMini',
   'canvas:get',
   'canvas:update',
+  'canvas:applyAction',
   'voice:start',
   'voice:stop',
+  'voice:transcribe',
+  'voice:synthesize',
   'remote:status',
   'remote:newPairingCode',
   'remote:toggle',
@@ -613,6 +641,7 @@ export const SEND_CHANNELS: SendChannel[] = [
   'updater:download-progress',
   'schedule:changed',
   'remote:changed',
+  'companion:hotkey',
 ];
 
 // ── 传输适配器契约（三种传输同一语义，§14.3）──────────────────────
@@ -677,3 +706,4 @@ export { LoopbackChannel } from './loopback.js';
 export * from './remote.js';
 export * from './crypto-box.js';
 export * from './remote-node.js';
+export * from './daemon.js';

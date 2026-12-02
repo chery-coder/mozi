@@ -1,6 +1,6 @@
 import type { DashboardStats } from '@mozi/protocol';
 /**
- * 仪表盘 — Mozi Studio 生产级 UI。
+ * 仪表盘 — 苹果极简数据排版：90% 中性灰 + 10% 单一强调色（峰值与核心数据），无副标题、无嵌套卡片。
  */
 import type * as React from 'react';
 import { useApp } from '../i18n.js';
@@ -9,45 +9,29 @@ export interface DashboardProps {
   stats: DashboardStats;
 }
 
-const CHART_COLORS = [
-  '#5b8def',
-  '#5b8def',
-  '#3fb950',
-  '#a371f7',
-  '#3fb950',
-  '#a371f7',
-  '#5b8def',
-  '#5b8def',
-];
-
 function BarChart({
   data,
   height = 120,
-}: { data: Array<{ label: string; value: number }>; height?: number }): React.ReactElement {
+}: {
+  data: Array<{ label: string; value: number }>;
+  height?: number;
+}): React.ReactElement {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
-    <div>
-      <div className="chart-bars">
-        {data.map((d, i) => {
-          const h = Math.round((d.value / max) * height);
-          return (
-            <div
-              key={d.label}
-              className="chart-bar"
-              style={{ height: h, background: CHART_COLORS[i % CHART_COLORS.length] }}
-            >
-              <span className="bar-val">{(d.value / 1000).toFixed(0)}k</span>
-            </div>
-          );
-        })}
-      </div>
-      <div className="chart-labels">
-        {data.map((d) => (
-          <div key={d.label} className="chart-label">
-            {d.label.slice(5)}
+    <div className="chart-bars">
+      {data.map((d) => {
+        const h = Math.max(8, Math.round((d.value / max) * height));
+        const isPeak = d.value === max && max > 0;
+        return (
+          <div key={d.label} className="chart-col">
+            <span className="chart-bar-val">
+              {d.value >= 1000 ? `${(d.value / 1000).toFixed(0)}k` : String(d.value)}
+            </span>
+            <div className={`chart-bar${isPeak ? ' peak' : ''}`} style={{ height: h }} />
+            <span className="chart-bar-label">{d.label.slice(5)}</span>
           </div>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 }
@@ -56,15 +40,14 @@ export function Dashboard(props: DashboardProps): React.ReactElement {
   const { t } = useApp();
   const { stats } = props;
   const tokenData = stats.tokensByDay.map((d) => ({ label: d.date, value: d.input + d.output }));
-  const maxToolCount = Math.max(1, ...stats.toolCalls.map((t) => t.count));
+  const maxToolCount = Math.max(1, ...stats.toolCalls.map((tc) => tc.count));
   const maxCost = Math.max(0.01, ...stats.costByModel.map((c) => c.costUsd));
   const totalTokens = stats.tokensByDay.reduce((s, d) => s + d.input + d.output, 0);
-  const totalToolCalls = stats.toolCalls.reduce((s, t) => s + t.count, 0);
+  const totalToolCalls = stats.toolCalls.reduce((s, tc) => s + tc.count, 0);
   const totalCost = stats.costByModel.reduce((s, c) => s + c.costUsd, 0);
+  const totalApprovals = stats.approvals.allow + stats.approvals.deny;
   const approvalRate =
-    stats.approvals.allow + stats.approvals.deny > 0
-      ? ((stats.approvals.deny / (stats.approvals.allow + stats.approvals.deny)) * 100).toFixed(1)
-      : '0.0';
+    totalApprovals > 0 ? ((stats.approvals.deny / totalApprovals) * 100).toFixed(1) : '0.0';
 
   const fmt = (n: number): string =>
     n >= 1_000_000
@@ -74,97 +57,100 @@ export function Dashboard(props: DashboardProps): React.ReactElement {
         : String(n);
 
   return (
-    <div className="dashboard">
-      <div className="dash-title">{t('dash.title')}</div>
-      <div className="dash-subtitle">{t('dash.subtitle')}</div>
+    <div className="page-scroll">
+      <div className="page-inner">
+        <div className="page-head">
+          <h1 className="page-title">{t('dash.title')}</h1>
+        </div>
 
-      <div className="stat-cards">
-        <div className="stat-card primary">
-          <div className="stat-label">{t('dash.stat.tokens')}</div>
-          <div className="stat-value">{fmt(totalTokens)}</div>
-        </div>
-        <div className="stat-card success">
-          <div className="stat-label">{t('dash.stat.tools')}</div>
-          <div className="stat-value">{totalToolCalls.toLocaleString()}</div>
-        </div>
-        <div className="stat-card warning">
-          <div className="stat-label">{t('dash.stat.cost')}</div>
-          <div className="stat-value">${totalCost.toFixed(2)}</div>
-        </div>
-        <div className="stat-card danger">
-          <div className="stat-label">{t('dash.stat.deny')}</div>
-          <div className="stat-value">{approvalRate}%</div>
-        </div>
-      </div>
-
-      <div className="dash-grid">
-        <div className="dash-panel">
-          <div className="dash-panel-title">{t('dash.panel.tokens')}</div>
-          {tokenData.length > 0 ? (
-            <BarChart data={tokenData} />
-          ) : (
-            <div style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('dash.empty')}</div>
-          )}
-        </div>
-        <div className="dash-panel">
-          <div className="dash-panel-title">{t('dash.panel.tools')}</div>
-          <ul className="tool-list">
-            {stats.toolCalls.map((t, i) => (
-              <li key={t.name} className="tool-row">
-                <span className="tool-row-name">{t.name}</span>
-                <div className="tool-bar-bg">
-                  <div
-                    className="tool-bar-fill"
-                    style={{
-                      width: `${(t.count / maxToolCount) * 100}%`,
-                      background: CHART_COLORS[i % CHART_COLORS.length],
-                    }}
-                  />
-                </div>
-                <span className="tool-row-count">{t.count}</span>
-              </li>
-            ))}
-            {stats.toolCalls.length === 0 ? (
-              <li style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('dash.empty')}</li>
-            ) : null}
-          </ul>
-        </div>
-      </div>
-
-      <div className="dash-grid">
-        <div className="dash-panel">
-          <div className="dash-panel-title">{t('dash.panel.approvals')}</div>
-          <div className="approval-stats">
-            <div className="approval-stat">
-              <div className="approval-stat-value allow">{stats.approvals.allow}</div>
-              <div className="approval-stat-label">{t('dash.approval.allow')}</div>
-            </div>
-            <div className="approval-divider" />
-            <div className="approval-stat">
-              <div className="approval-stat-value deny">{stats.approvals.deny}</div>
-              <div className="approval-stat-label">{t('dash.approval.deny')}</div>
-            </div>
+        <div className="kpi-grid">
+          <div className="kpi-item">
+            <span className="kpi-label">{t('dash.stat.tokens')}</span>
+            <span className="kpi-value accent">{fmt(totalTokens)}</span>
+          </div>
+          <div className="kpi-item">
+            <span className="kpi-label">{t('dash.stat.tools')}</span>
+            <span className="kpi-value">{totalToolCalls.toLocaleString()}</span>
+          </div>
+          <div className="kpi-item">
+            <span className="kpi-label">{t('dash.stat.cost')}</span>
+            <span className="kpi-value">${totalCost.toFixed(2)}</span>
+          </div>
+          <div className="kpi-item">
+            <span className="kpi-label">{t('dash.stat.deny')}</span>
+            <span className="kpi-value">{approvalRate}%</span>
           </div>
         </div>
-        <div className="dash-panel">
-          <div className="dash-panel-title">{t('dash.panel.cost')}</div>
-          <ul className="cost-list">
-            {stats.costByModel.map((c) => (
-              <li key={c.model} className="cost-row">
-                <span className="cost-model">{c.model}</span>
-                <div className="cost-bar-bg">
-                  <div
-                    className="cost-bar-fill"
-                    style={{ width: `${(c.costUsd / maxCost) * 100}%` }}
-                  />
-                </div>
-                <span className="cost-amount">${c.costUsd.toFixed(4)}</span>
-              </li>
-            ))}
-            {stats.costByModel.length === 0 ? (
-              <li style={{ fontSize: 12, color: 'var(--text-3)' }}>{t('dash.empty')}</li>
-            ) : null}
-          </ul>
+
+        <div className="dash-two-col">
+          <section className="section-block">
+            <h2 className="section-title">{t('dash.panel.tokens')}</h2>
+            {tokenData.length > 0 ? (
+              <BarChart data={tokenData} />
+            ) : (
+              <div className="kv-label">{t('dash.empty')}</div>
+            )}
+          </section>
+
+          <section className="section-block">
+            <h2 className="section-title">{t('dash.panel.tools')}</h2>
+            {stats.toolCalls.length > 0 ? (
+              <ul className="metric-bar-list">
+                {stats.toolCalls.map((tc, idx) => (
+                  <li key={tc.name} className="metric-bar-row">
+                    <span className="metric-bar-name">{tc.name}</span>
+                    <div className="metric-bar-track">
+                      <div
+                        className={`metric-bar-fill${idx === 0 ? ' accent' : ''}`}
+                        style={{ width: `${(tc.count / maxToolCount) * 100}%` }}
+                      />
+                    </div>
+                    <span className="metric-bar-num">{tc.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="kv-label">{t('dash.empty')}</div>
+            )}
+          </section>
+        </div>
+
+        <div className="dash-two-col">
+          <section className="section-block">
+            <h2 className="section-title">{t('dash.panel.approvals')}</h2>
+            <div className="kv-list">
+              <div className="kv-row">
+                <span className="kv-label">{t('dash.approval.allow')}</span>
+                <span className="kv-value accent">{stats.approvals.allow}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">{t('dash.approval.deny')}</span>
+                <span className="kv-value">{stats.approvals.deny}</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="section-block">
+            <h2 className="section-title">{t('dash.panel.cost')}</h2>
+            {stats.costByModel.length > 0 ? (
+              <ul className="metric-bar-list">
+                {stats.costByModel.map((c, idx) => (
+                  <li key={c.model} className="metric-bar-row">
+                    <span className="metric-bar-name">{c.model}</span>
+                    <div className="metric-bar-track">
+                      <div
+                        className={`metric-bar-fill${idx === 0 ? ' accent' : ''}`}
+                        style={{ width: `${(c.costUsd / maxCost) * 100}%` }}
+                      />
+                    </div>
+                    <span className="metric-bar-num">${c.costUsd.toFixed(4)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="kv-label">{t('dash.empty')}</div>
+            )}
+          </section>
         </div>
       </div>
     </div>

@@ -14,10 +14,10 @@
  *   ---
  * 正文即技能指令（发送时引导引擎 read_file 读取）。
  */
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { SkillSummary } from '@mozi/protocol';
+import { loadSkillsFromDirectory } from '@mozi/skills';
 
 /** 内置技能（与 packages/desktop 内置能力对齐；随版本演进）。 */
 export const BUILTIN_SKILLS: SkillSummary[] = [
@@ -77,58 +77,19 @@ export const BUILTIN_SKILLS: SkillSummary[] = [
   },
 ];
 
-/** 解析 SKILL.md 的 YAML frontmatter（宽松子集：name/description/icon/version 字符串值）。 */
-function parseFrontmatter(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  if (!m || m[1] === undefined) return out;
-  for (const line of m[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line.trim());
-    if (!kv) continue;
-    const key = kv[1] ?? '';
-    let value = kv[2]?.trim() ?? '';
-    // 去掉成对引号。
-    if (
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
-    ) {
-      value = value.slice(1, -1);
-    }
-    out[key] = value;
-  }
-  return out;
-}
-
-/** 扫描一个技能根目录下的全部技能；目录不存在返回空。 */
+/** 扫描一个技能根目录下的全部技能（统一委托 @mozi/skills 解析）；目录不存在返回空。 */
 export function scanSkillDir(root: string, category: 'custom' | 'project'): SkillSummary[] {
-  const skills: SkillSummary[] = [];
-  let dirs: fs.Dirent[];
-  try {
-    dirs = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return skills;
-  }
-  for (const d of dirs) {
-    if (!d.isDirectory() || d.name.startsWith('.')) continue;
-    const skillFile = path.join(root, d.name, 'SKILL.md');
-    let text = '';
-    try {
-      text = fs.readFileSync(skillFile, 'utf8');
-    } catch {
-      continue; // 无 SKILL.md：不是合法技能目录
-    }
-    const fm = parseFrontmatter(text);
-    skills.push({
-      id: `${category}:${d.name}`,
-      name: fm.name || d.name,
-      description: fm.description || text.slice(0, 80).replace(/\s+/g, ' ').trim() || '（无描述）',
-      category,
-      source: skillFile,
-      icon: fm.icon || '🧩',
-      ...(fm.version ? { version: fm.version } : {}),
-    });
-  }
-  return skills;
+  const scope = category === 'project' ? 'workspace' : 'global';
+  return loadSkillsFromDirectory(root, scope).map((s) => ({
+    id: `${category}:${s.id}`,
+    name: s.name || s.id,
+    description: s.description || s.instructions.slice(0, 80).replace(/\s+/g, ' ').trim() || '（无描述）',
+    category,
+    source: s.sourcePath,
+    icon: s.icon || '🧩',
+    ...(s.triggers.length ? { triggers: s.triggers } : {}),
+    ...(s.version ? { version: s.version } : {}),
+  }));
 }
 
 /** 汇总技能：内置 + 全局（~/.mozi/skills）+ 项目（<workspace>/.mozi/skills）。 */

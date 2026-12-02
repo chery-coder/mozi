@@ -19,6 +19,7 @@ import { runTestsTool } from './test-runner.js';
 import { todoListTool } from './todo-list.js';
 import type { AgentTool, ToolContext } from './types.js';
 import { toolSchema } from './types.js';
+import { raceSolutionsTool, runWorkflowTool } from './workflow.js';
 import { writeFileTool } from './write.js';
 
 export class ToolRegistry {
@@ -102,6 +103,8 @@ export function builtinTools(): AgentTool[] {
     lspReferencesTool,
     lspHoverTypeTool,
     runTestsTool,
+    runWorkflowTool,
+    raceSolutionsTool,
   ] as unknown as AgentTool[];
 }
 

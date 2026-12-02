@@ -1,89 +1,220 @@
 import type { SessionState, SessionSummary } from '@mozi/protocol';
 import type { AgentEvent } from '@mozi/shared';
-/**
- * 会话页（M4.75 / M14 §14.8②③）：会话列表 → 会话视图（实时事件流）。
- * 列表项点击 attach 订阅（断线重连按 lastEventId 续传）；底部输入框 run:start 下发任务。
- */
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MobileIcon } from '../components/MobileIcon';
 import { fmtTime, useMoziClient } from '../hooks/useMoziClient';
-import { colors, spacing } from '../theme';
-import { Badge, Btn, Card, Empty } from './ui';
+import { colors, fonts, radius, spacing } from '../theme';
+import { Btn, Empty } from './ui';
 
-const STATE_LABEL: Record<
-  SessionState,
-  { label: string; tone: 'gold' | 'green' | 'red' | 'gray' | 'blue' }
-> = {
-  idle: { label: '空闲', tone: 'gray' },
-  running: { label: '运行中', tone: 'gold' },
-  pending_approval: { label: '待审批', tone: 'blue' },
-  completed: { label: '已完成', tone: 'green' },
-  failed: { label: '失败', tone: 'red' },
+const STATE_LABEL: Record<SessionState, string> = {
+  idle: '空闲',
+  running: '运行中',
+  pending_approval: '待审批',
+  completed: '已完成',
+  failed: '失败',
 };
 
 export function SessionsPage(): React.ReactElement {
   const store = useMoziClient();
   const { connected, sessions, activeSessionId, events, busy } = store.state;
   const [draft, setDraft] = React.useState('');
+  const [wsEditing, setWsEditing] = React.useState(false);
+  const [wsDraft, setWsDraft] = React.useState('');
+  const [voiceNote, setVoiceNote] = React.useState<string | null>(null);
+  const [recording, setRecording] = React.useState(false);
+  const recorderRef = React.useRef<MediaRecorder | null>(null);
 
-  if (!connected) return <Empty text="尚未连接节点\n请先在「配对」页完成配对" />;
+  const toggleVoiceCapture = async (): Promise<void> => {
+    setVoiceNote(null);
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      recorderRef.current = null;
+      setRecording(false);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceNote('当前运行环境不支持浏览器录音，请使用系统输入法听写');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          const b64 = dataUrl.includes(',') ? (dataUrl.split(',')[1] ?? '') : '';
+          if (!b64) return;
+          void store.transcribeVoice(b64, blob.type || 'audio/webm').then((res) => {
+            if (res.ok && res.text) {
+              setDraft((prev) => (prev ? `${prev} ${res.text}` : res.text!));
+            } else if (res.error) {
+              setVoiceNote(res.error);
+            }
+          });
+        };
+        reader.readAsDataURL(blob);
+      };
+      recorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      setVoiceNote('无法访问麦克风，请检查系统权限');
+    }
+  };
+
+  if (!connected) return <Empty icon="link" title="未连接节点" />;
 
   if (activeSessionId) {
     const session = sessions.find((s) => s.id === activeSessionId);
+    const send = (): void => {
+      const text = draft.trim();
+      if (!text) return;
+      setDraft('');
+      void store.sendMessage(text);
+    };
+
     return (
-      <View style={sessStyles.detailWrap}>
-        <View style={sessStyles.detailHead}>
-          <Pressable onPress={() => store.closeSessionView()}>
-            <Text style={sessStyles.backBtn}>‹ 返回</Text>
+      <View style={styles.detailRoot}>
+        <View style={styles.detailHead}>
+          <Pressable
+            style={styles.backBtn}
+            onPress={() => store.closeSessionView()}
+            accessibilityLabel="返回"
+          >
+            <MobileIcon name="angleLeft" color={colors.text} />
           </Pressable>
-          <Text style={sessStyles.detailTitle} numberOfLines={1}>
+          <Text style={styles.detailTitle} numberOfLines={1}>
             {session?.project ?? activeSessionId.slice(0, 14)}
           </Text>
-          {busy ? <Badge label="运行中" tone="gold" /> : <Badge label="空闲" tone="gray" />}
+          <Btn
+            label="分叉"
+            kind="ghost"
+            compact
+            onPress={async () => {
+              const newId = await store.forkSession(activeSessionId);
+              if (newId) await store.attachSession(newId);
+            }}
+          />
+          <Btn
+            label="目录"
+            kind="ghost"
+            compact
+            onPress={() => {
+              setWsDraft(session?.workspace ?? '');
+              setWsEditing((v) => !v);
+            }}
+          />
+          <Text style={[styles.detailState, busy ? styles.detailStateAccent : null]}>
+            {busy ? '运行中' : '空闲'}
+          </Text>
         </View>
 
-        <ScrollView style={sessStyles.stream}>
-          {events.length === 0 ? <Empty text="等待节点事件…（已订阅该会话）" /> : null}
+        {wsEditing ? (
+          <View style={styles.wsBar}>
+            <TextInput
+              style={styles.wsInput}
+              value={wsDraft}
+              onChangeText={setWsDraft}
+              placeholder="输入工作区绝对路径..."
+              placeholderTextColor={colors.textSecondary}
+            />
+            <Btn
+              label="应用"
+              kind="primary"
+              compact
+              onPress={async () => {
+                if (!wsDraft.trim()) return;
+                await store.setSessionWorkspace(activeSessionId, wsDraft.trim());
+                setWsEditing(false);
+              }}
+            />
+          </View>
+        ) : null}
+
+        <ScrollView style={styles.stream} contentContainerStyle={styles.streamInner}>
+          {events.length === 0 ? <Empty icon="message" title="暂无消息" /> : null}
           {events.map((item) => (
-            <EventBubble key={item.seq} event={item.event} />
+            <EventItem key={item.seq} event={item.event} />
           ))}
         </ScrollView>
 
-        <View style={sessStyles.inputBar}>
-          <TextInput
-            style={sessStyles.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={busy ? '任务运行中…' : '给 Mozi 下发任务'}
-            placeholderTextColor={colors.textFaint}
-            multiline
-          />
-          {busy ? (
-            <Btn label="停止" kind="danger" small onPress={() => void store.abortRun()} />
-          ) : (
-            <Btn
-              label="发送"
-              kind="primary"
-              small
-              disabled={!draft.trim()}
-              onPress={() => {
-                const text = draft.trim();
-                if (!text) return;
-                setDraft('');
-                void store.sendMessage(text);
-              }}
+        <View style={styles.composerDock}>
+          {voiceNote ? <Text style={styles.voiceHint}>{voiceNote}</Text> : null}
+          <View style={styles.composerBox}>
+            <Pressable
+              style={styles.voiceBtn}
+              onPress={() => void toggleVoiceCapture()}
+              accessibilityLabel={recording ? '停止语音录音' : '语音输入'}
+            >
+              <Text style={[styles.voiceLabel, recording ? styles.detailStateAccent : null]}>
+                {recording ? '停' : '语'}
+              </Text>
+            </Pressable>
+            <TextInput
+              style={styles.composerInput}
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="输入消息"
+              placeholderTextColor={colors.textSecondary}
+              multiline
             />
-          )}
+            {busy ? (
+              <Pressable
+                style={styles.stopCircle}
+                onPress={() => void store.abortRun()}
+                accessibilityLabel="停止"
+              >
+                <MobileIcon name="stop" color={colors.canvas} />
+              </Pressable>
+            ) : (
+              <Pressable
+                style={[styles.sendCircle, !draft.trim() ? styles.sendDisabled : null]}
+                disabled={!draft.trim()}
+                onPress={send}
+                accessibilityLabel="发送"
+              >
+                <MobileIcon name="send" color={colors.onAccent} />
+              </Pressable>
+            )}
+          </View>
         </View>
       </View>
     );
   }
 
   return (
-    <View>
-      {sessions.length === 0 ? <Empty text="节点上暂无会话" /> : null}
+    <View style={styles.list}>
+      <View style={styles.listHeader}>
+        <Btn
+          label="新建会话"
+          kind="primary"
+          compact
+          onPress={() => void store.createSession()}
+        />
+        <Btn
+          label="刷新"
+          icon="refresh"
+          kind="ghost"
+          compact
+          onPress={() => void store.refresh()}
+        />
+      </View>
+      {sessions.length === 0 ? <Empty icon="message" title="暂无会话" /> : null}
       {sessions.map((s) => (
-        <SessionRow key={s.id} summary={s} onOpen={() => void store.attachSession(s.id)} />
+        <SessionRow
+          key={s.id}
+          summary={s}
+          onOpen={() => void store.attachSession(s.id)}
+          onDelete={() => void store.deleteSession(s.id)}
+        />
       ))}
     </View>
   );
@@ -92,202 +223,338 @@ export function SessionsPage(): React.ReactElement {
 function SessionRow({
   summary,
   onOpen,
-}: { summary: SessionSummary; onOpen: () => void }): React.ReactElement {
-  const st = STATE_LABEL[summary.state] ?? STATE_LABEL.idle!;
+  onDelete,
+}: {
+  summary: SessionSummary;
+  onOpen: () => void;
+  onDelete: () => void;
+}): React.ReactElement {
+  const isRunning = summary.state === 'running';
+  const stateText = STATE_LABEL[summary.state] ?? STATE_LABEL.idle;
   const tokens = summary.usage ? `${summary.usage.totalTokens.toLocaleString()} tok` : '';
+  const metaParts = [summary.model, tokens, fmtTime(summary.updatedAt)].filter(Boolean);
+
   return (
-    <Pressable onPress={onOpen}>
-      <Card>
-        <View style={sessStyles.rowHead}>
-          <Text style={sessStyles.rowTitle} numberOfLines={1}>
-            {summary.project ?? summary.id.slice(0, 18)}
+    <Pressable
+      onPress={onOpen}
+      style={({ pressed }) => [styles.sessionRow, pressed ? styles.sessionRowPressed : null]}
+    >
+      <View style={styles.sessionMain}>
+        <View style={styles.sessionHead}>
+          <Text style={styles.sessionTitle} numberOfLines={1}>
+            {summary.project ?? summary.id.slice(0, 16)}
           </Text>
-          <Badge label={st.label} tone={st.tone} />
+          <Text style={[styles.sessionState, isRunning ? styles.detailStateAccent : null]}>
+            {stateText}
+          </Text>
         </View>
-        <Text style={sessStyles.rowSub} numberOfLines={1}>
-          {[summary.model ?? '', summary.id].filter(Boolean).join(' · ')}
+        <Text style={styles.sessionMeta} numberOfLines={1}>
+          {metaParts.join(' · ')}
         </Text>
-        <View style={sessStyles.rowFoot}>
-          {tokens ? (
-            <Text style={sessStyles.rowMeta}>{tokens}</Text>
-          ) : (
-            <Text style={sessStyles.rowMeta}>—</Text>
-          )}
-          <Text style={sessStyles.rowMeta}>{fmtTime(summary.updatedAt)}</Text>
-        </View>
-      </Card>
+      </View>
+      <Pressable
+        onPress={onDelete}
+        accessibilityLabel="删除会话"
+        style={styles.deleteBtn}
+      >
+        <MobileIcon name="trash" color={colors.textSecondary} />
+      </Pressable>
+      <MobileIcon name="angleRight" color={colors.textSecondary} />
     </Pressable>
   );
 }
 
-/** 事件 → 气泡（穷举主要事件；未渲染类型降级为灰色类型行）。 */
-function EventBubble({ event }: { event: AgentEvent }): React.ReactElement | null {
+function EventItem({ event }: { event: AgentEvent }): React.ReactElement | null {
   switch (event.type) {
     case 'turn.started':
       return (
-        <View style={[sessStyles.bubble, sessStyles.userBubble]}>
-          <Text style={sessStyles.userText}>▶ {event.input}</Text>
+        <View style={styles.userBubble}>
+          <Text style={styles.bodyText}>{event.input}</Text>
         </View>
       );
     case 'message.delta':
-      return (
-        <View style={[sessStyles.bubble, sessStyles.aiBubble]}>
-          <Text style={sessStyles.aiTextDim} numberOfLines={4}>
-            {event.text}
-          </Text>
-        </View>
-      );
+      return <Text style={styles.bodyTextSecondary}>{event.text}</Text>;
     case 'message.completed':
-      return (
-        <View style={[sessStyles.bubble, sessStyles.aiBubble]}>
-          <Text style={sessStyles.aiText}>{event.message.content ?? '（空回复）'}</Text>
-        </View>
-      );
+      return event.message.content ? (
+        <Text style={styles.bodyText}>{event.message.content}</Text>
+      ) : null;
     case 'tool.requested':
       return (
-        <View style={sessStyles.chipRow}>
-          <Badge label={`🔧 ${event.call.name}`} tone="gray" />
+        <View style={styles.toolRow}>
+          <MobileIcon name="cpu" color={colors.textSecondary} />
+          <Text style={styles.toolText}>{event.call.name}</Text>
         </View>
       );
     case 'tool.approval.required':
       return (
-        <View style={[sessStyles.bubble, sessStyles.warnBubble]}>
-          <Text style={sessStyles.warnText}>⚠ {event.call.name} 需要审批（见「审批」页）</Text>
+        <View style={styles.toolRow}>
+          <MobileIcon name="shield" color={colors.accent} />
+          <Text style={styles.toolText}>{event.call.name}</Text>
+          <Text style={styles.detailStateAccent}>待审批</Text>
         </View>
       );
-    case 'tool.started':
-      return <Text style={sessStyles.sysText}>· {event.callId.slice(0, 12)} 执行中</Text>;
     case 'tool.completed':
       return (
-        <Text style={event.result.isError ? sessStyles.errText : sessStyles.sysText}>
-          {event.result.isError ? '✗ 工具执行失败' : '✓ 工具执行完成'}
-        </Text>
-      );
-    case 'token.usage':
-      return (
-        <Text style={sessStyles.sysText}>tokens: {event.usage.totalTokens.toLocaleString()}</Text>
+        <View style={styles.toolRow}>
+          <MobileIcon
+            name={event.result.isError ? 'alert' : 'check'}
+            color={event.result.isError ? colors.text : colors.accent}
+          />
+          <Text style={styles.metaText} numberOfLines={2}>
+            {event.result.content}
+          </Text>
+        </View>
       );
     case 'turn.completed':
       return (
-        <Text style={sessStyles.sysText}>
-          轮次完成 · {event.usage.totalTokens.toLocaleString()} tok
+        <Text style={styles.metaText}>
+          {event.usage.totalTokens.toLocaleString()} tokens
         </Text>
-      );
-    case 'task.completed':
-      return (
-        <View style={[sessStyles.bubble, sessStyles.doneBubble]}>
-          <Text style={sessStyles.doneText}>✓ 任务结束（{event.reason}）</Text>
-        </View>
-      );
-    case 'session.started':
-      return <Text style={sessStyles.sysText}>会话已启动</Text>;
-    case 'session.resumed':
-      return <Text style={sessStyles.sysText}>会话已恢复（重放 {event.replayedEvents} 事件）</Text>;
-    case 'session.terminated':
-      return <Text style={sessStyles.sysText}>会话已终止（{event.reason}）</Text>;
-    case 'context.compacted':
-      return (
-        <Text style={sessStyles.sysText}>
-          上下文压缩：-{event.savedTokens.toLocaleString()} tok
-        </Text>
-      );
-    case 'cost.warning':
-      return (
-        <View style={[sessStyles.bubble, sessStyles.warnBubble]}>
-          <Text style={sessStyles.warnText}>💰 成本预警：{event.message}</Text>
-        </View>
       );
     case 'error':
       return (
-        <View style={[sessStyles.bubble, sessStyles.errBubble]}>
-          <Text style={sessStyles.errText}>✗ {event.error.message}</Text>
+        <View style={styles.toolRow}>
+          <MobileIcon name="alert" color={colors.text} />
+          <Text style={styles.bodyText}>{event.error.message}</Text>
         </View>
       );
     case 'subagent.started':
-      return <Text style={sessStyles.sysText}>🤖 子智能体启动（{event.agentType}）</Text>;
-    case 'subagent.progress':
       return (
-        <Text style={sessStyles.sysText}>
-          🤖 子智能体 {event.step}/{event.maxSteps}{' '}
-          {event.currentTool ? `· ${event.currentTool}` : ''}
-        </Text>
+        <View style={styles.toolRow}>
+          <MobileIcon name="cpu" color={colors.textSecondary} />
+          <Text style={styles.metaText}>{event.agentType}</Text>
+        </View>
       );
-    case 'subagent.completed':
-      return <Text style={sessStyles.sysText}>🤖 子智能体完成：{event.summary}</Text>;
-    case 'subagent.failed':
-      return <Text style={sessStyles.errText}>🤖 子智能体失败：{event.error.message}</Text>;
     default:
-      return <Text style={sessStyles.sysText}>· {event.type}</Text>;
+      return null;
   }
 }
 
-const sessStyles = StyleSheet.create({
-  detailWrap: { flex: 1, marginHorizontal: -spacing.lg },
+const styles = StyleSheet.create({
+  list: {
+    gap: spacing.s12,
+  },
+  sessionRow: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.s20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s12,
+  },
+  sessionRowPressed: {
+    backgroundColor: colors.surfaceHover,
+  },
+  sessionMain: {
+    flex: 1,
+    gap: spacing.s8,
+  },
+  sessionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.s12,
+  },
+  sessionTitle: {
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.text,
+    flex: 1,
+  },
+  sessionState: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.textSecondary,
+  },
+  sessionMeta: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.textSecondary,
+  },
+  detailRoot: {
+    flex: 1,
+    backgroundColor: colors.canvas,
+  },
   detailHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.cardBorder,
+    paddingHorizontal: spacing.s16,
+    paddingBottom: spacing.s16,
+    gap: spacing.s12,
   },
-  backBtn: { color: colors.primary, fontSize: 14, fontWeight: '700' },
-  detailTitle: { color: colors.text, fontSize: 14, fontWeight: '700', flex: 1 },
-  stream: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
-  inputBar: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'flex-end',
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-  },
-  input: {
-    flex: 1,
-    backgroundColor: colors.bgBase,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    borderRadius: 10,
-    color: colors.text,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    fontSize: 13,
-    maxHeight: 96,
-  },
-  rowHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
     alignItems: 'center',
-    gap: spacing.sm,
+    justifyContent: 'center',
   },
-  rowTitle: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1 },
-  rowSub: { color: colors.textDim, fontSize: 12, marginTop: 4 },
-  rowFoot: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.sm },
-  rowMeta: { color: colors.textFaint, fontSize: 11 },
-  bubble: { borderRadius: 10, padding: spacing.md, marginBottom: spacing.sm, maxWidth: '100%' },
-  userBubble: { backgroundColor: 'rgba(0,229,199,0.10)', alignSelf: 'flex-end' },
-  aiBubble: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.cardBorder },
-  warnBubble: {
-    backgroundColor: 'rgba(245,166,35,0.12)',
-    borderWidth: 1,
-    borderColor: colors.amber,
+  detailTitle: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
   },
-  errBubble: {
-    backgroundColor: 'rgba(251,113,133,0.12)',
-    borderWidth: 1,
-    borderColor: colors.danger,
+  detailState: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.textSecondary,
+    paddingRight: spacing.s8,
   },
-  doneBubble: {
-    backgroundColor: 'rgba(52,211,153,0.12)',
-    borderWidth: 1,
-    borderColor: colors.success,
+  detailStateAccent: {
+    color: colors.accent,
+    fontWeight: '500',
   },
-  userText: { color: '#bfeef0', fontSize: 13 },
-  aiText: { color: colors.text, fontSize: 13, lineHeight: 20 },
-  aiTextDim: { color: colors.textDim, fontSize: 13, lineHeight: 20 },
-  warnText: { color: colors.primary, fontSize: 12 },
-  errText: { color: colors.danger, fontSize: 12 },
-  doneText: { color: colors.success, fontSize: 12 },
-  sysText: { color: colors.textFaint, fontSize: 11, marginBottom: 6 },
-  chipRow: { flexDirection: 'row', marginBottom: 6 },
+  stream: {
+    flex: 1,
+  },
+  streamInner: {
+    paddingHorizontal: spacing.s24,
+    paddingTop: spacing.s12,
+    paddingBottom: spacing.s24,
+    gap: spacing.s24,
+  },
+  userBubble: {
+    alignSelf: 'flex-end',
+    maxWidth: '84%',
+    backgroundColor: colors.surface,
+    borderRadius: radius.xxl,
+    paddingHorizontal: spacing.s20,
+    paddingVertical: spacing.s16,
+  },
+  bodyText: {
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    fontWeight: '400',
+    lineHeight: 24,
+    color: colors.text,
+  },
+  bodyTextSecondary: {
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    fontWeight: '400',
+    lineHeight: 24,
+    color: colors.textSecondary,
+  },
+  toolRow: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.s16,
+    paddingVertical: spacing.s12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s12,
+  },
+  toolText: {
+    flex: 1,
+    fontFamily: fonts.mono,
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.text,
+  },
+  metaText: {
+    flex: 1,
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.textSecondary,
+  },
+  composerDock: {
+    paddingHorizontal: spacing.s20,
+    paddingTop: spacing.s12,
+    paddingBottom: spacing.s12,
+    backgroundColor: colors.canvas,
+  },
+  composerBox: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xxl,
+    paddingLeft: spacing.s12,
+    paddingRight: spacing.s8,
+    paddingVertical: spacing.s8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s12,
+  },
+  composerInput: {
+    flex: 1,
+    minHeight: 36,
+    maxHeight: 120,
+    paddingVertical: spacing.s8,
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    fontWeight: '400',
+    color: colors.text,
+  },
+  sendCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendDisabled: {
+    opacity: 0.4,
+  },
+  stopCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.pill,
+    backgroundColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.s12,
+    marginBottom: spacing.s8,
+  },
+  deleteBtn: {
+    padding: spacing.s4,
+  },
+  voiceHint: {
+    fontFamily: fonts.sans,
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: spacing.s8,
+  },
+  voiceBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceLabel: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  wsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s8,
+    paddingHorizontal: spacing.s20,
+    paddingVertical: spacing.s8,
+    backgroundColor: colors.canvas,
+  },
+  wsInput: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.s12,
+    paddingVertical: spacing.s8,
+    fontFamily: fonts.mono,
+    fontSize: 13,
+    color: colors.text,
+  },
 });

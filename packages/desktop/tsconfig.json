@@ -11,7 +11,8 @@
       "@mozi/providers": ["../providers/dist/index.d.ts"],
       "@mozi/sandbox": ["../sandbox/dist/index.d.ts"],
       "@mozi/mcp-client": ["../mcp-client/dist/index.d.ts"],
-      "@mozi/policy": ["../policy/dist/index.d.ts"]
+      "@mozi/policy": ["../policy/dist/index.d.ts"],
+      "@mozi/skills": ["../skills/dist/index.d.ts"]
     }
   },
   "include": ["src"],
@@ -21,6 +22,7 @@
     { "path": "../core" },
     { "path": "../protocol" },
     { "path": "../tools" },
-    { "path": "../providers" }
+    { "path": "../providers" },
+    { "path": "../skills" }
   ]
 }

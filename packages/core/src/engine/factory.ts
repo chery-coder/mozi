@@ -15,13 +15,23 @@ import {
   checkSessionCost,
   defaultConfig,
 } from '@mozi/shared';
+import { SkillsManager } from '@mozi/skills';
+import { executeTests } from '@mozi/test-runner';
 import {
   type BrowserAccess,
   type MemoryAccess,
   type VisionAccess,
+  type WorkflowAccess,
   Workspace,
   createBuiltinRegistry,
+  disposeCodeIntelServices,
 } from '@mozi/tools';
+import {
+  WorkflowExecutor,
+  WorktreeSpeculativeRunner,
+  loadWorkspaceWorkflows,
+  parseWorkflowDefinition,
+} from '@mozi/workflow';
 import { ContextManager } from '../context/context-manager.js';
 import { loadHooks } from '../hooks/config.js';
 import { HookRunner } from '../hooks/runner.js';
@@ -75,6 +85,8 @@ export interface CreateEngineOptions {
   costLimits?: CostLimits;
   /** 只读/CI 模式：忽略项目级 hooks（§18.5 防线 4）。默认跟随 unattended。 */
   headless?: boolean;
+  /** 技能管理器（不传则按 workspaceRoot 自动创建并扫描 .mozi/skills 与 .mozi/rules）。 */
+  skillsManager?: SkillsManager;
 }
 
 export interface CreatedEngine {
@@ -83,7 +95,9 @@ export interface CreatedEngine {
   mcp?: McpBridge;
   /** 子智能体监督者（供宿主查询模板 / 子会话）。 */
   supervisor: SubAgentSupervisor;
-  /** 关闭引擎持有的外部资源（MCP 连接等）。 */
+  /** 技能与联邦规则管理器。 */
+  skills: SkillsManager;
+  /** 关闭引擎持有的外部资源（MCP 连接、LSP 语言服务器等）。 */
   dispose(): Promise<void>;
 }
 
@@ -113,6 +127,8 @@ function createEngineInternal(opts: CreateEngineOptions): CreatedEngine {
   // M16 记忆：按 workspace 创建存储 + 管理器（buildInjection 注入 L4）。
   const memoryStore = opts.memoryStore ?? new MemoryStore({ workspace: opts.workspaceRoot });
   const memoryManager = new MemoryManager({ store: memoryStore });
+  // Phase 1 技能与联邦规则管理器：注入 L4。
+  const skills = opts.skillsManager ?? new SkillsManager(opts.workspaceRoot);
   // M17 视觉：screenshot 服务（落盘 + OCR）。
   const visionService =
     opts.visionService ??
@@ -123,6 +139,9 @@ function createEngineInternal(opts: CreateEngineOptions): CreatedEngine {
     workspaceRoot: opts.workspaceRoot,
     prompts,
     memory: memoryManager,
+    skills: {
+      buildInjection: (prompt, activeFiles) => skills.buildContextInstructions(prompt, activeFiles),
+    },
     gitBranch: detectGitBranch(opts.workspaceRoot),
   });
   const tools = createBuiltinRegistry();
@@ -196,12 +215,151 @@ function createEngineInternal(opts: CreateEngineOptions): CreatedEngine {
     engine.attachSupervisor(supervisor);
   }
 
+  // Phase 1 工作流与投机竞速访问：通过 DAG 执行器 + 真实 Git Worktree 竞速器落地。
+  const workflowAccess = createWorkflowAccess({
+    workspaceRoot: opts.workspaceRoot,
+    sessionDir: opts.sessionDir,
+    providers: opts.providers,
+    policyMode: opts.policyMode ?? 'auto',
+    approval: opts.approval,
+    engine,
+  });
+  deps.workflowAccess = workflowAccess;
+  engine.attachWorkflowAccess(workflowAccess);
+
   return {
     engine,
     mcp,
     supervisor,
+    skills,
     dispose: async () => {
       await mcp?.closeAll();
+      await disposeCodeIntelServices(opts.workspaceRoot);
+    },
+  };
+}
+
+function createWorkflowAccess(ctx: {
+  workspaceRoot: string;
+  sessionDir: string;
+  providers: ProviderRegistry;
+  policyMode: PolicyMode;
+  approval?: ApprovalGateway;
+  engine: AgentEngine;
+}): WorkflowAccess {
+  return {
+    listWorkflows() {
+      return loadWorkspaceWorkflows(ctx.workspaceRoot).map((w) => ({
+        id: w.id,
+        name: w.name,
+        stageCount: w.stages.length,
+        ...(w.description ? { description: w.description } : {}),
+      }));
+    },
+    async runWorkflow(input) {
+      const def = input.definitionJson
+        ? parseWorkflowDefinition(input.definitionJson)
+        : loadWorkspaceWorkflows(ctx.workspaceRoot).find((w) => w.id === input.workflowId);
+      if (!def) {
+        throw new Error(`Workflow not found: ${input.workflowId ?? '(inline)'}`);
+      }
+      const executor = new WorkflowExecutor({
+        runStage: async (stage, stageCtx) => {
+          const prevSummary = Object.entries(stageCtx.previousOutputs)
+            .map(([k, v]) => `[Stage ${k} output]\n${v}`)
+            .join('\n\n');
+          const fullPrompt = prevSummary
+            ? `${prevSummary}\n\n[Current Stage: ${stage.name}${stage.agentRole ? ` (${stage.agentRole})` : ''}]\n${stage.prompt}`
+            : `[Stage: ${stage.name}${stage.agentRole ? ` (${stage.agentRole})` : ''}]\n${stage.prompt}`;
+          const sid = `wf-${def.id}-${stage.id}-${Date.now().toString(36)}`;
+          let lastContent = '';
+          for await (const ev of ctx.engine.run({ sessionId: sid, text: fullPrompt })) {
+            if (ev.type === 'message.completed' && ev.message.content) {
+              lastContent = ev.message.content;
+            }
+            if (ev.type === 'error') {
+              throw new Error(ev.error.message);
+            }
+          }
+          return { output: lastContent };
+        },
+        requestApproval: async (stage) => {
+          if (!ctx.approval) return true;
+          const decision = await ctx.approval.request(
+            {
+              id: `wf-gate-${stage.id}`,
+              name: 'run_workflow',
+              arguments: { workflowId: def.id, stageId: stage.id, stageName: stage.name },
+              riskLevel: 'exec',
+            },
+            {
+              kind: 'manual',
+              note: `工作流阶段 "${stage.name}" 需要人工审批放行`,
+            },
+          );
+          return decision === 'allow';
+        },
+      });
+      const res = await executor.execute(def);
+      const summaryLines = Object.values(res.stageResults).map(
+        (s) => `- ${s.stageId}: ${s.status} (${s.durationMs}ms)${s.error ? ` — ${s.error}` : ''}`,
+      );
+      return {
+        workflowId: res.workflowId,
+        status: res.status,
+        summary: summaryLines.join('\n'),
+        durationMs: res.durationMs,
+      };
+    },
+    async raceSolutions(input) {
+      const runner = new WorktreeSpeculativeRunner();
+      const raceId = Date.now().toString(36);
+      const candidates = input.candidates.map((c) => ({
+        id: c.id,
+        strategyName: c.strategyName,
+        branchName: `mozi/race/${raceId}/${c.id}`,
+        prompt: c.prompt,
+      }));
+      const testCmd = input.testCommand || 'pnpm test';
+      const result = await runner.run({
+        repoDir: ctx.workspaceRoot,
+        candidates,
+        applyWinner: input.applyWinner ?? false,
+        executeInWorktree: async (cand, wtDir) => {
+          const subEngine = createEngine({
+            sessionDir: path.join(ctx.sessionDir, 'race', raceId, cand.id),
+            workspaceRoot: wtDir,
+            providers: ctx.providers,
+            approval: ctx.approval,
+            policyMode: ctx.policyMode,
+            enableSubAgents: false,
+          });
+          let comment = '';
+          for await (const ev of subEngine.run({
+            sessionId: `race-${raceId}-${cand.id}`,
+            text: cand.prompt,
+          })) {
+            if (ev.type === 'message.completed' && ev.message.content) {
+              comment = ev.message.content.slice(0, 200);
+            }
+          }
+          const testRes = await executeTests({ command: testCmd, cwd: wtDir, timeoutMs: 60_000 });
+          const passRate = testRes.total > 0 ? testRes.passedCount / testRes.total : testRes.passed ? 1 : 0;
+          return {
+            passRate,
+            comment: `${testRes.rawSummary}${comment ? ` | ${comment}` : ''}`,
+          };
+        },
+      });
+      const scoreLines = Object.entries(result.scores).map(
+        ([id, s]) => `- ${id}: passRate=${Math.round(s.passRate * 100)}% (${s.comment})`,
+      );
+      return {
+        winnerCandidateId: result.winnerCandidateId,
+        winnerBranch: result.winnerBranch,
+        appliedWinner: result.appliedWinner,
+        summary: scoreLines.join('\n'),
+      };
     },
   };
 }

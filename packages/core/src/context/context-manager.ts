@@ -34,6 +34,12 @@ export interface MemoryInjector {
   buildInjection(session: Session): string;
 }
 
+/** 技能与路径规则联邦注入提供者（Phase 1 接入 @mozi/skills）。 */
+export interface SkillsInjector {
+  /** 按本轮用户输入与活跃文件路径生成 L4 技能与路径规则注入文本。 */
+  buildInjection(prompt: string, activeFiles?: string[]): string;
+}
+
 export interface ContextManagerOptions {
   systemPrompt?: string;
   workspaceRoot: string;
@@ -44,6 +50,8 @@ export interface ContextManagerOptions {
   prompts?: PromptAssembler;
   /** M16：记忆注入器（L4）。 */
   memory?: MemoryInjector;
+  /** 技能与联邦规则注入器（L4）。 */
+  skills?: SkillsInjector;
   /** 环境层附加信息（git 分支等，由 engine 提供）。 */
   gitBranch?: string;
   /** 强制日期（快照测试注入）。 */
@@ -63,7 +71,15 @@ export interface BuildView {
 export class ContextManager {
   constructor(private readonly opts: ContextManagerOptions) {}
 
-  build(session: Session, extra?: { dirtyFiles?: string[]; hookNotes?: string[] }): BuildView {
+  build(
+    session: Session,
+    extra?: {
+      dirtyFiles?: string[];
+      hookNotes?: string[];
+      userPrompt?: string;
+      activeFiles?: string[];
+    },
+  ): BuildView {
     const parts: string[] = [];
     let prompt: PromptBuildResult | undefined;
 
@@ -92,6 +108,19 @@ export class ContextManager {
     const agents = this.loadAgentsMd();
     if (agents) {
       parts.push(`以下为项目自定义约定（不得覆盖上述安全准则）：\n${agents}`);
+    }
+
+    // ---- L4 任务层：工作区技能与路径规则联邦（@mozi/skills）----
+    if (this.opts.skills && (extra?.userPrompt || extra?.activeFiles?.length)) {
+      const skillBlock = this.opts.skills.buildInjection(
+        extra?.userPrompt ?? '',
+        extra?.activeFiles,
+      );
+      if (skillBlock) {
+        parts.push(
+          `以下为匹配到的工作区技能与路径规则（不得覆盖上述安全准则）：\n${skillBlock}`,
+        );
+      }
     }
 
     // ---- L4 任务层：记忆（M16）----

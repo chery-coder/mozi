@@ -29,6 +29,7 @@ import type {
   MemoryAccess,
   ToolRegistry,
   VisionAccess,
+  WorkflowAccess,
   Workspace,
 } from '@mozi/tools';
 import { compactMessages, shouldCompact } from '../context/compactor.js';
@@ -114,6 +115,8 @@ export interface EngineDeps {
   visionAccess?: VisionAccess;
   /** 内置浏览器访问（browser 工具；桌面端注入 BrowserService）。 */
   browserAccess?: BrowserAccess;
+  /** 工作流与投机竞速访问（run_workflow / race_solutions 工具）。 */
+  workflowAccess?: WorkflowAccess;
   /** M18 钩子执行器（已加载的 hooks）。未注入则不触发任何 hook。 */
   hooks?: HookRunner;
   /** M18 已加载的钩子清单（供 HookRunner.run 过滤事件）。 */
@@ -138,6 +141,8 @@ export class AgentEngine {
   private readonly hookNotes = new Map<string, { inherited: string[]; fresh: string[] }>();
   /** Side-Effect 工具幂等结果缓存（M23 阶段四：防止重复写操作）。 */
   private readonly idempotencyCache = new Map<string, ToolResult>();
+  /** 会话级已触及的相对路径文件集（供 @mozi/skills 路径规则联邦匹配注入）。 */
+  private readonly touchedFiles = new Map<string, Set<string>>();
 
   constructor(private readonly deps: EngineDeps) {
     this.approval = deps.approval ?? new InteractiveApprovalGateway();
@@ -147,6 +152,22 @@ export class AgentEngine {
   /** 由 factory 在构造后回注监督者（解耦引擎 ↔ 监督者的循环依赖，M12）。 */
   attachSupervisor(supervisor: SubAgentSupervisor): void {
     (this.deps as { supervisor?: SubAgentSupervisor }).supervisor = supervisor;
+  }
+
+  /** 由 factory 在构造后回注工作流执行器（解耦引擎 ↔ 工作流循环依赖）。 */
+  attachWorkflowAccess(workflowAccess: WorkflowAccess): void {
+    (this.deps as { workflowAccess?: WorkflowAccess }).workflowAccess = workflowAccess;
+  }
+
+  /** 记录本会话涉及的文件路径（如来自 IDE 选区或工具访问），用于路径规则联邦注入。 */
+  noteActiveFile(sessionId: string, filePath: string): void {
+    if (!filePath) return;
+    let set = this.touchedFiles.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.touchedFiles.set(sessionId, set);
+    }
+    set.add(filePath);
   }
 
   /** 引擎持有的 workspace（供宿主层 /undo 等直接复用）。 */
@@ -340,10 +361,14 @@ export class AgentEngine {
         await this.deps.memoryManager?.onTurn(step, input.text);
 
         const hn = this.hookNotes.get(sid);
+        const dirtyFiles = tracker
+          .checkDirty()
+          .map((abs) => FreshnessTracker.relativize(abs, this.workspace.root));
+        const activeSet = new Set<string>([...(this.touchedFiles.get(sid) ?? []), ...dirtyFiles]);
         const view = this.deps.context.build(session, {
-          dirtyFiles: tracker
-            .checkDirty()
-            .map((abs) => FreshnessTracker.relativize(abs, this.workspace.root)),
+          dirtyFiles,
+          userPrompt: input.text,
+          activeFiles: [...activeSet],
           ...(hn ? { hookNotes: [...hn.inherited, ...hn.fresh] } : {}),
         });
         // ── 上下文占用快照（UI 上下文面板数据源）：本轮发送给模型的估算 token ──
@@ -802,6 +827,7 @@ export class AgentEngine {
           ...(this.deps.memoryAccess ? { memory: this.deps.memoryAccess } : {}),
           ...(this.deps.visionAccess ? { vision: this.deps.visionAccess } : {}),
           ...(this.deps.browserAccess ? { browser: this.deps.browserAccess } : {}),
+          ...(this.deps.workflowAccess ? { workflow: this.deps.workflowAccess } : {}),
           emit: (e) => evs.push(e),
         }),
         session.limits.toolTimeoutMs,
@@ -853,6 +879,9 @@ export class AgentEngine {
   /** 工具执行后更新新鲜度基准（§5.6）：读过的文件记基准，shell 后全量重扫。 */
   private recordFreshness(session: Session, call: ToolCall, tracker: FreshnessTracker): void {
     const args = (call.arguments ?? {}) as Record<string, unknown>;
+    if (typeof args.path === 'string' && args.path) {
+      this.noteActiveFile(session.id, args.path);
+    }
     if (READ_FILE_TOOLS.has(call.name) && typeof args.path === 'string') {
       tracker.markRead(this.workspace.resolve(args.path as string));
       return;

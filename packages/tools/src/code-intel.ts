@@ -3,12 +3,34 @@ import { CodeIntelService } from '@mozi/code-intel';
 import type { AgentTool, ToolContext } from './types.js';
 import { ok, fail } from './types.js';
 
-let sharedService: CodeIntelService | null = null;
+const servicesByWorkspace = new Map<string, CodeIntelService>();
+
 function getIntelService(cwd: string): CodeIntelService {
-  if (!sharedService) {
-    sharedService = new CodeIntelService(cwd);
+  const normalized = path.resolve(cwd);
+  let svc = servicesByWorkspace.get(normalized);
+  if (!svc) {
+    svc = new CodeIntelService(normalized);
+    servicesByWorkspace.set(normalized, svc);
   }
-  return sharedService;
+  return svc;
+}
+
+/** 释放指定工作区（或全部工作区）持有的 LSP 子进程资源，供引擎 dispose 调用。 */
+export async function disposeCodeIntelServices(workspaceRoot?: string): Promise<void> {
+  if (workspaceRoot) {
+    const normalized = path.resolve(workspaceRoot);
+    const svc = servicesByWorkspace.get(normalized);
+    if (svc) {
+      servicesByWorkspace.delete(normalized);
+      await svc.dispose();
+    }
+    return;
+  }
+  const all = [...servicesByWorkspace.values()];
+  servicesByWorkspace.clear();
+  for (const svc of all) {
+    await svc.dispose();
+  }
 }
 
 export const codeOutlineTool: AgentTool<{ path: string }> = {

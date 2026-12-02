@@ -127,6 +127,14 @@ export class DeviceRegistry {
     this.io.save(this.records);
     return true;
   }
+
+  setPermissions(deviceId: string, patch: Partial<DevicePermissions>): DeviceRecord | null {
+    const r = this.get(deviceId);
+    if (!r) return null;
+    r.permissions = { ...r.permissions, ...patch };
+    this.io.save(this.records);
+    return { ...r, permissions: { ...r.permissions } };
+  }
 }
 
 // ---------- 配对（§14.4：6 位码 / TTL 5min / 单次使用 / 暴力锁定）────

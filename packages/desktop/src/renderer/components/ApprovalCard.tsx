@@ -1,8 +1,6 @@
-/**
- * 审批卡组件 — Mozi Studio 生产级 UI。
- */
 import * as React from 'react';
 import type { DiffHunkView } from '../../shared/diff-types.js';
+import { AppIcon } from './AppIcon.js';
 
 export interface ApprovalCardProps {
   agentType?: string;
@@ -26,33 +24,6 @@ export interface ApprovalCardProps {
   ) => void;
 }
 
-function RiskSegments({
-  segments,
-}: {
-  segments: Extract<ApprovalCardProps['reason'], { kind: 'risk' }>['segments'];
-}): React.ReactElement {
-  return (
-    <ul
-      style={{ listStyle: 'none', marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}
-    >
-      {segments.map((seg, i) => {
-        const cls =
-          seg.color === 'red' ? 'risk-red' : seg.color === 'yellow' ? 'risk-yellow' : 'risk-green';
-        const mark = seg.color === 'red' ? '✗' : seg.color === 'yellow' ? '⚠' : '·';
-        return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 风险分段为静态渲染列表，无重排/复用，索引 key 稳定。
-          <li key={i} className={`risk-segment ${cls}`}>
-            {mark} [{seg.risk}] {seg.text}
-            {seg.matchedRule ? (
-              <span style={{ marginLeft: 4, opacity: 0.6 }}>({seg.matchedRule})</span>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
   const [selectedHunks, setSelectedHunks] = React.useState<Set<string>>(new Set());
   const [onceForSession, setOnce] = React.useState(false);
@@ -68,93 +39,54 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
   };
 
   return (
-    <div className="approval-panel approval-card">
+    <div className="approval-card">
       <div className="approval-header">
-        <span className="approval-icon">⚠</span>
-        {props.agentType ? <span className="agent-badge">Agent: {props.agentType}</span> : null}
-        <span className="approval-title">Approval Required: {props.toolName}</span>
+        <AppIcon name="shield" />
+        <span className="approval-title">{props.toolName}</span>
       </div>
 
-      {props.reason.kind === 'risk' ? <RiskSegments segments={props.reason.segments} /> : null}
-      {props.reason.kind === 'policy' ? (
-        <div className="approval-body">
-          {props.reason.detail} <span style={{ opacity: 0.6 }}>[{props.reason.ruleId}]</span>
+      {props.reason.kind === 'risk' ? (
+        <div className="kv-list">
+          {props.reason.segments.map((seg, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: 静态风险列表
+            <div key={i} className="approval-body">
+              {seg.text}
+            </div>
+          ))}
         </div>
       ) : null}
+
+      {props.reason.kind === 'policy' ? (
+        <div className="approval-body">{props.reason.detail}</div>
+      ) : null}
+
       {props.reason.kind === 'manual' ? (
         <div className="approval-body">{props.reason.note}</div>
       ) : null}
 
       {hunks.length > 0 ? (
-        <div className="diff-preview" style={{ padding: 0, overflow: 'hidden' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              borderBottom: '1px solid var(--border-subtle)',
-              padding: '6px 12px',
-              fontSize: 11.5,
-              color: 'var(--tx-secondary)',
-              background: 'var(--bg-surface)',
-            }}
-          >
-            <span>Diff Review: {props.diff?.file}</span>
-            <button
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'var(--tx-primary)',
-                cursor: 'pointer',
-                fontSize: 11,
-                textDecoration: 'underline',
-              }}
-              onClick={() =>
-                setSelectedHunks(
-                  selectedHunks.size === hunks.length ? new Set() : new Set(hunks.map((h) => h.id)),
-                )
-              }
-            >
-              {selectedHunks.size === hunks.length ? 'Deselect All' : 'Select All'}
-            </button>
-          </div>
-          <ul style={{ maxHeight: 256, overflowY: 'auto', listStyle: 'none' }}>
-            {hunks.map((h) => (
-              <li
-                key={h.id}
-                style={{
-                  cursor: 'pointer',
-                  borderBottom: '1px solid var(--border-subtle)',
-                  padding: '6px 12px',
-                  fontSize: 12,
-                }}
-                onClick={() => toggle(h.id)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <input type="checkbox" readOnly checked={selectedHunks.has(h.id)} />
-                  <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--tx-muted)', fontSize: 11 }}>
-                    {h.id} · {h.kind} · L{h.oldRange.startLine}-{h.oldRange.endLine} → L
-                    {h.newRange.startLine}-{h.newRange.endLine}
-                  </span>
+        <ul className="diff-list">
+          {hunks.map((h) => (
+            <li key={h.id} onClick={() => toggle(h.id)}>
+              <label className="checkbox-label">
+                <input type="checkbox" readOnly checked={selectedHunks.has(h.id)} />
+                <span>{h.id}</span>
+              </label>
+              {h.oldLines.map((l, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: diff 静态行
+                <div key={`o${i}`} className="diff-del">
+                  - {l}
                 </div>
-                <div style={{ paddingLeft: 20 }}>
-                  {h.oldLines.map((l, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示
-                    <div key={`o${i}`} className="diff-del">
-                      - {l}
-                    </div>
-                  ))}
-                  {h.newLines.map((l, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: diff 行静态展示
-                    <div key={`n${i}`} className="diff-add">
-                      + {l}
-                    </div>
-                  ))}
+              ))}
+              {h.newLines.map((l, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: diff 静态行
+                <div key={`n${i}`} className="diff-add">
+                  + {l}
                 </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+              ))}
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       <div className="approval-actions">
@@ -164,13 +96,18 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
             checked={onceForSession}
             onChange={(e) => setOnce(e.target.checked)}
           />
-          Remember choice
+          <span>本会话记住</span>
         </label>
-        <button className="btn-reject btn-deny" onClick={() => props.onResolve('deny')}>
-          Deny
+        <button
+          type="button"
+          className="btn-sm"
+          onClick={() => props.onResolve('deny')}
+        >
+          拒绝
         </button>
         <button
-          className="btn-approve"
+          type="button"
+          className="btn-primary"
           onClick={() =>
             props.onResolve('allow', {
               ...(hunks.length ? { hunkIds: [...selectedHunks] } : {}),
@@ -178,7 +115,7 @@ export function ApprovalCard(props: ApprovalCardProps): React.ReactElement {
             })
           }
         >
-          Approve{hunks.length ? ` (${selectedHunks.size} hunks)` : ''}
+          允许
         </button>
       </div>
     </div>

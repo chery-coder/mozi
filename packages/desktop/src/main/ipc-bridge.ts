@@ -50,6 +50,7 @@ import type { RemoteGatewayServer } from './remote-gateway.js';
 import type { SettingsStore } from './settings-store.js';
 import { listSkills } from './skill-scanner.js';
 import type { TaskSchedulerHost } from './tasks-host.js';
+import { VoiceCompanionService } from './voice-service.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -91,6 +92,14 @@ export interface IpcBridgeDeps {
   onProvidersChanged?: () => void;
   /** 移动端互联网关服务（M4.75 / M14 远程配对与双向推送）。 */
   remoteGateway?: RemoteGatewayServer;
+  /** 贴边置顶伴随模式切换回调（由主进程 Window 管理注入）。 */
+  toggleMiniMode?: (enabled?: boolean) => boolean;
+  /** 自定义语音伴随服务实例（与 RemoteGatewayServer 共享或供测试注入）。 */
+  voiceService?: VoiceCompanionService;
+  /** 自定义画板服务实例（与 RemoteGatewayServer 共享，实现桌面/移动实时同源编辑）。 */
+  canvasService?: CanvasService;
+  /** 自定义画板存储目录（测试隔离用）。 */
+  canvasDir?: string | null;
 }
 
 /** 屏幕截图结果：`base64` 为不带 data: 前缀的 PNG；`width/height` 为真实像素尺寸（标注坐标依赖）。 */
@@ -860,10 +869,39 @@ export class IpcBridge {
       }
     });
 
-    const canvasService = new CanvasService();
+    const canvasService =
+      this.deps.canvasService ?? new CanvasService({ storageDir: this.deps.canvasDir });
+    const voiceService =
+      this.deps.voiceService ??
+      new VoiceCompanionService({
+        resolveConfig: () => {
+          const providers = this.deps.settings.listProviders();
+          const openaiLike = providers.find(
+            (p) =>
+              p.hasApiKey &&
+              p.baseUrl &&
+              (!p.apiFormat || p.apiFormat === 'openai' || p.apiFormat === 'openai-responses'),
+          );
+          if (!openaiLike) return {};
+          return {
+            baseUrl: openaiLike.baseUrl,
+            apiKey: this.deps.settings.getApiKey(openaiLike.id),
+          };
+        },
+      });
+    let miniMode = false;
 
-    channel.handle('companion:getActiveApp', () => {
-      return AppConnector.getActiveApp();
+    channel.handle('companion:getActiveApp', async () => {
+      return AppConnector.getActiveAppAsync();
+    });
+
+    channel.handle('companion:toggleMini', (req) => {
+      if (this.deps.toggleMiniMode) {
+        miniMode = this.deps.toggleMiniMode(req?.enabled);
+      } else {
+        miniMode = typeof req?.enabled === 'boolean' ? req.enabled : !miniMode;
+      }
+      return { mini: miniMode };
     });
 
     channel.handle('canvas:get', (req) => {
@@ -871,15 +909,49 @@ export class IpcBridge {
     });
 
     channel.handle('canvas:update', (req) => {
-      return canvasService.update(req.sessionId, req.content, req.patchDescription);
+      return canvasService.update(req.sessionId, req.content, req.patchDescription, {
+        title: req.title,
+        language: req.language,
+      });
+    });
+
+    channel.handle('canvas:applyAction', async (req) => {
+      const doc = canvasService.get(req.sessionId);
+      const actionMap: Record<string, string> = {
+        refactor: '请仅重构以下 Canvas 选区代码，提升可读性与健壮性，保持对外接口一致：',
+        add_types: '请为以下 Canvas 选区代码补充完整严格的 TypeScript 类型注解：',
+        explain: '请逐行解释以下 Canvas 选区代码的逻辑与边界条件：',
+        custom: req.instruction || '请根据上下文优化以下 Canvas 选区代码：',
+      };
+      const prompt = [
+        actionMap[req.action] ?? actionMap.custom,
+        doc ? `[Canvas: ${doc.title} v${doc.version} (${doc.language})]` : '',
+        '```' + (doc?.language ?? ''),
+        req.selectedText,
+        '```',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const res = this.deps.service.start({ sessionId: req.sessionId, text: prompt });
+      return res.accepted
+        ? { ok: true, runId: res.runId }
+        : { ok: false, error: res.error?.message || 'Canvas AI action rejected' };
     });
 
     channel.handle('voice:start', () => {
-      return { ok: true };
+      return voiceService.start();
     });
 
     channel.handle('voice:stop', () => {
-      return { ok: true };
+      return voiceService.stop();
+    });
+
+    channel.handle('voice:transcribe', async (req) => {
+      return voiceService.transcribe(req);
+    });
+
+    channel.handle('voice:synthesize', async (req) => {
+      return voiceService.synthesize(req);
     });
 
     // ── 移动端互联网关（M4.75 / M14 远程配对、设备管理与状态）─────────

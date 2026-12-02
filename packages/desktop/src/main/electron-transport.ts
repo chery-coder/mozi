@@ -137,10 +137,14 @@ export const ALLOWED_INVOKE: InvokeChannel[] = [
   'queue:reorder',
   'pr:list',
   'companion:getActiveApp',
+  'companion:toggleMini',
   'canvas:get',
   'canvas:update',
+  'canvas:applyAction',
   'voice:start',
   'voice:stop',
+  'voice:transcribe',
+  'voice:synthesize',
   'remote:status',
   'remote:newPairingCode',
   'remote:toggle',
@@ -158,6 +162,7 @@ export const ALLOWED_SEND: SendChannel[] = [
   'updater:download-progress',
   'schedule:changed',
   'remote:changed',
+  'companion:hotkey',
 ];
 
 /**

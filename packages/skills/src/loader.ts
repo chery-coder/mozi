@@ -68,6 +68,8 @@ export function parseSkillMarkdown(content: string, filePath: string, scope: 'wo
     instructions,
     sourcePath: filePath,
     scope,
+    ...(typeof metadata.icon === 'string' && metadata.icon ? { icon: metadata.icon } : {}),
+    ...(typeof metadata.version === 'string' && metadata.version ? { version: metadata.version } : {}),
   };
 }
 

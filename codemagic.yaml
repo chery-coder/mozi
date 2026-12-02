@@ -45,12 +45,6 @@ workflows:
       groups:
         - release
       node: 22
-    triggering:
-      events:
-        - tag
-      tag_patterns:
-        - pattern: 'v*'
-          include: true
     scripts:
       - name: Install pnpm & dependencies
         script: |
@@ -83,12 +77,6 @@ workflows:
         - release
       node: 22
       java: 17
-    triggering:
-      events:
-        - tag
-      tag_patterns:
-        - pattern: 'v*'
-          include: true
     scripts:
       - name: Install pnpm & dependencies
         script: |
@@ -160,6 +148,7 @@ workflows:
           pod install --repo-update || pod install
       - name: Build iOS Payload / Unsigned IPA
         script: |
+          APP_VER=$(node -p "require('./package.json').version")
           cd apps/mobile/ios
           xcodebuild -workspace Mozi.xcworkspace \
             -scheme Mozi \
@@ -167,17 +156,19 @@ workflows:
             -destination "generic/platform=iOS" \
             -archivePath "$PWD/build/Mozi.xcarchive" \
             archive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" || true
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           
           mkdir -p "$PWD/build/Payload"
           APP_PATH=$(find "$PWD/build/Mozi.xcarchive/Products/Applications" -name "*.app" 2>/dev/null | head -n 1)
-          if [ -d "$APP_PATH" ]; then
-            cp -r "$APP_PATH" "$PWD/build/Payload/"
-            cd "$PWD/build"
-            zip -qr Mozi-v0.1.0-ios.ipa Payload
-            mkdir -p ../../../release-mobile/ios
-            cp Mozi-v0.1.0-ios.ipa ../../../release-mobile/ios/
+          if [ ! -d "$APP_PATH" ]; then
+            echo "❌ 未找到 .app 构建产物，iOS Archive 失败"
+            exit 1
           fi
+          cp -r "$APP_PATH" "$PWD/build/Payload/"
+          cd "$PWD/build"
+          zip -qr "Mozi-v${APP_VER}-ios.ipa" Payload
+          mkdir -p ../../../release-mobile/ios
+          cp "Mozi-v${APP_VER}-ios.ipa" ../../../release-mobile/ios/
       - name: Upload to Gitee Release
         script: |
           node scripts/upload-to-gitee-release.mjs release-mobile/ios || true

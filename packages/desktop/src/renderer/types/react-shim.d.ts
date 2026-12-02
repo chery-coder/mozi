@@ -48,6 +48,9 @@ declare namespace React {
     title?: string;
     children?: ReactNode;
     onClick?: (e: MouseEvent<T>) => void;
+    onMouseEnter?: (e: MouseEvent<T>) => void;
+    onMouseMove?: (e: MouseEvent<T>) => void;
+    onMouseLeave?: (e: MouseEvent<T>) => void;
     onChange?: (e: ChangeEvent<T>) => void;
     onKeyDown?: (e: KeyboardEvent<T>) => void;
     [key: string]: unknown;
@@ -78,9 +81,9 @@ declare module 'react' {
   export type ReactElement = React.ReactElement;
   export type Key = React.Key;
   export type CSSProperties = React.CSSProperties;
-  export type ChangeEvent<T> = React.ChangeEvent<T>;
-  export type KeyboardEvent<T> = React.KeyboardEvent<T>;
-  export type MouseEvent<T> = React.MouseEvent<T>;
+  export type ChangeEvent<T = Element> = React.ChangeEvent<T>;
+  export type KeyboardEvent<T = Element> = React.KeyboardEvent<T>;
+  export type MouseEvent<T = Element> = React.MouseEvent<T>;
 
   export function useState<T>(initial: T | (() => T)): [T, (v: T | ((prev: T) => T)) => void];
   export function useEffect(effect: () => undefined | (() => void) | void, deps?: unknown[]): void;
@@ -134,11 +137,16 @@ declare module 'react-dom/client' {
 
 declare namespace JSX {
   type Element = React.ReactElement;
+  interface IntrinsicAttributes {
+    key?: React.Key;
+  }
   interface ElementChildrenAttribute {
     children: unknown;
   }
   interface IntrinsicElements {
     div: React.HTMLAttributes<HTMLDivElement>;
+    article: React.HTMLAttributes<HTMLElement>;
+    kbd: React.HTMLAttributes<HTMLElement>;
     span: React.HTMLAttributes<HTMLSpanElement>;
     p: React.HTMLAttributes<HTMLParagraphElement>;
     ul: React.HTMLAttributes<HTMLUListElement>;

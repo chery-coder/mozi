@@ -4,6 +4,9 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = path.resolve('.');
+const ROOT_PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const VERSION = ROOT_PKG.version;
+const INSTALLER_NAME = `Mozi-Setup-${VERSION}-x64.exe`;
 const ASSETS_DIR = path.join(ROOT, 'release-assets');
 const CHECKSUMS_DIR = path.join(ASSETS_DIR, 'checksums');
 
@@ -19,11 +22,11 @@ function computeSha256(filePath) {
 }
 
 // 1. 复制桌面端安装包
-const desktopInstaller = path.join(ROOT, 'packages', 'desktop', 'release', 'Mozi-Setup-0.1.0-x64.exe');
+const desktopInstaller = path.join(ROOT, 'packages', 'desktop', 'release', INSTALLER_NAME);
 if (!fs.existsSync(desktopInstaller)) {
   throw new Error(`桌面安装包不存在: ${desktopInstaller}`);
 }
-const targetInstaller = path.join(ASSETS_DIR, 'Mozi-Setup-0.1.0-x64.exe');
+const targetInstaller = path.join(ASSETS_DIR, INSTALLER_NAME);
 fs.copyFileSync(desktopInstaller, targetInstaller);
 console.log('✅ 已收纳桌面端安装包:', path.basename(targetInstaller));
 
@@ -49,11 +52,11 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(cliStage, 'README.md'),
-  `# Mozi CLI v0.1.0\n\n- Windows: 直接运行 \`mozi.cmd\`\n- macOS / Linux: \`./mozi\` (需安装 Node.js >= 20)\n`,
+  `# Mozi CLI v${VERSION}\n\n- Windows: 直接运行 \`mozi.cmd\`\n- macOS / Linux: \`./mozi\` (需安装 Node.js >= 20)\n`,
   'utf8',
 );
 
-const cliZipName = 'mozi-cli-v0.1.0-all.zip';
+const cliZipName = `mozi-cli-v${VERSION}-all.zip`;
 const targetCliZip = path.join(ASSETS_DIR, cliZipName);
 
 // 使用 PowerShell Compress-Archive 进行无依赖标准打包
@@ -66,7 +69,7 @@ execFileSync('powershell.exe', [
 console.log('✅ 已生成 CLI 绿色包:', cliZipName);
 
 // 3. 计算 SHA-256 并生成校验清单
-const assets = ['Mozi-Setup-0.1.0-x64.exe', cliZipName];
+const assets = [INSTALLER_NAME, cliZipName];
 const sums = [];
 
 for (const name of assets) {

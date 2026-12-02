@@ -1,24 +1,59 @@
-/**
- * 设备管理页（M4.75 / M14 §14.8⑥）：本机信息 + 已配对设备列表（重命名 / 吊销）。
- * 权限门禁：manageDevices（§14.5，默认关）；吊销后目标设备 token 即时失效。
- */
 import React from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { DevicePageItem } from '../client';
+import { MobileIcon } from '../components/MobileIcon';
 import { fmtTime, useMoziClient } from '../hooks/useMoziClient';
-import { colors, spacing } from '../theme';
-import { Badge, Btn, Card, CardTitle, Empty, Row, SectionLabel } from './ui';
+import { colors, fonts, radius, spacing } from '../theme';
+import { Btn, Empty, Row, SectionTitle, SurfaceBlock } from './ui';
 
 export function DevicePage(): React.ReactElement {
   const store = useMoziClient();
-  const { connected, devices, deviceId, deviceName } = store.state;
+  const { connected, devices, deviceId, deviceName, savedNodes, activeNodeUrl } = store.state;
   const canManage = store.state.permissions?.manageDevices ?? false;
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [renameDraft, setRenameDraft] = React.useState('');
   const [acting, setActing] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
-  if (!connected || !deviceId) return <Empty text="尚未连接节点\n请先在「配对」页完成配对" />;
+  if (!connected || !deviceId) {
+    return (
+      <View style={styles.stack}>
+        {savedNodes.length > 0 ? (
+          <View style={styles.section}>
+            <SectionTitle>已保存桌面节点</SectionTitle>
+            {savedNodes.map((n) => (
+              <View key={n.url} style={styles.row}>
+                <View style={styles.head}>
+                  <View style={styles.textCol}>
+                    <Text style={styles.name}>{n.deviceName}</Text>
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {n.url}
+                    </Text>
+                  </View>
+                  <Btn
+                    label="连接"
+                    kind="primary"
+                    compact
+                    onPress={async () => {
+                      setError(null);
+                      try {
+                        await store.switchNode(n.url);
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : String(e));
+                      }
+                    }}
+                  />
+                </View>
+              </View>
+            ))}
+            {error ? <Text style={styles.meta}>{error}</Text> : null}
+          </View>
+        ) : null}
+        <Empty icon="link" title="未连接节点" />
+      </View>
+    );
+  }
 
   const self = devices.find((d) => d.deviceId === deviceId);
   const others = devices.filter((d) => d.deviceId !== deviceId);
@@ -50,120 +85,229 @@ export function DevicePage(): React.ReactElement {
   }
 
   return (
-    <View>
-      <SectionLabel>本机</SectionLabel>
-      <Card>
-        <CardTitle>{deviceName}</CardTitle>
-        <Row label="设备 ID" value={deviceId} />
-        <Row label="平台" value={self?.platform ?? 'web'} />
-        <Row label="配对时间" value={fmtTime(self?.lastSeenAt)} dim />
-      </Card>
+    <View style={styles.stack}>
+      <View style={styles.section}>
+        <SectionTitle>本机</SectionTitle>
+        <SurfaceBlock>
+          <Row label="名称" value={deviceName} />
+          <Row label="节点地址" value={activeNodeUrl ?? '—'} />
+          <Row label="平台" value={self?.platform ?? 'web'} />
+          <Row label="最近活跃" value={fmtTime(self?.lastSeenAt) || '—'} />
+          <Row
+            label="已授权限"
+            multiline
+            value={
+              store.state.permissions
+                ? [
+                    store.state.permissions.sendMessage ? '发指令' : null,
+                    `审批:${store.state.permissions.approveRequests}`,
+                    store.state.permissions.triggerTasks ? '定时任务' : null,
+                    store.state.permissions.changePolicy ? '策略/MCP' : null,
+                    store.state.permissions.manageDevices ? '设备管理' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : '—'
+            }
+          />
+        </SurfaceBlock>
+      </View>
 
-      <SectionLabel>已配对设备（{others.length}）</SectionLabel>
-      {others.length === 0 ? <Empty text="暂无其他已配对设备" /> : null}
-      {others.map((d) => (
-        <Card key={d.deviceId}>
-          <View style={devStyles.head}>
-            <View style={devStyles.titleWrap}>
-              <Text
-                style={[devStyles.name, d.revokedAt ? devStyles.revokedName : null]}
-                numberOfLines={1}
-              >
-                {d.name}
-              </Text>
-              <Text style={devStyles.sub} numberOfLines={1}>
-                {[d.platform, d.deviceId].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-            {d.revokedAt ? (
-              <Badge label="已吊销" tone="red" />
-            ) : (
-              <Badge label="活跃" tone="green" />
-            )}
-          </View>
-          <Text style={devStyles.seen}>最近活跃：{d.lastSeenAt ? fmtTime(d.lastSeenAt) : '—'}</Text>
+      {savedNodes.length > 1 ? (
+        <View style={styles.section}>
+          <SectionTitle>多桌面节点切换 ({savedNodes.length})</SectionTitle>
+          {savedNodes.map((n) => {
+            const isCurrent = n.url === activeNodeUrl;
+            return (
+              <View key={n.url} style={styles.row}>
+                <View style={styles.head}>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {n.deviceName}
+                  </Text>
+                  {isCurrent ? <Text style={styles.statusAccent}>当前节点</Text> : null}
+                </View>
+                <Text style={styles.meta} numberOfLines={2}>
+                  {n.url}
+                </Text>
+                {!isCurrent ? (
+                  <View style={styles.actions}>
+                    <Btn
+                      label="切换"
+                      kind="primary"
+                      compact
+                      onPress={() => void store.switchNode(n.url)}
+                    />
+                    <Btn
+                      label="移除"
+                      kind="ghost"
+                      compact
+                      onPress={() => store.removeSavedNode(n.url)}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
 
-          {renaming === d.deviceId ? (
-            <View style={devStyles.renameRow}>
-              <TextInput
-                style={devStyles.renameInput}
-                value={renameDraft}
-                onChangeText={setRenameDraft}
-                placeholder="新名称"
-                placeholderTextColor={colors.textFaint}
-                autoFocus
-              />
-              <Btn
-                label="保存"
-                kind="primary"
-                small
-                disabled={acting === d.deviceId}
-                onPress={() => void doRename(d)}
-              />
-              <Btn label="取消" small onPress={() => setRenaming(null)} />
-            </View>
-          ) : (
-            <View style={devStyles.btnRow}>
-              {canManage ? (
-                <>
+      <View style={styles.section}>
+        <SectionTitle>已配对设备</SectionTitle>
+        {others.length === 0 ? <Empty icon="mobile" title="暂无其他设备" /> : null}
+        {others.map((dev) => {
+          const isRevoked = Boolean(dev.revokedAt);
+          const isOpen = selectedId === dev.deviceId || renaming === dev.deviceId;
+          return (
+            <Pressable
+              key={dev.deviceId}
+              onPress={() =>
+                setSelectedId((prev) => (prev === dev.deviceId ? null : dev.deviceId))
+              }
+              style={[styles.row, isRevoked ? styles.rowRevoked : null]}
+            >
+              <View style={styles.head}>
+                <View style={styles.titleWrap}>
+                  <MobileIcon name="mobile" color={isRevoked ? colors.textSecondary : colors.text} />
+                  <View style={styles.textCol}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {dev.name}
+                    </Text>
+                    <Text style={styles.meta}>
+                      {dev.platform} · {dev.lastSeenAt ? fmtTime(dev.lastSeenAt) : '—'}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={isRevoked ? styles.meta : styles.statusAccent}>
+                  {isRevoked ? '已吊销' : '活跃'}
+                </Text>
+              </View>
+
+              {renaming === dev.deviceId ? (
+                <View style={styles.renameRow}>
+                  <TextInput
+                    style={styles.renameInput}
+                    value={renameDraft}
+                    onChangeText={setRenameDraft}
+                    placeholder="新名称"
+                    placeholderTextColor={colors.textSecondary}
+                    autoFocus
+                  />
+                  <Btn
+                    label="保存"
+                    kind="primary"
+                    compact
+                    disabled={acting === dev.deviceId}
+                    onPress={() => void doRename(dev)}
+                  />
+                  <Btn label="取消" kind="ghost" compact onPress={() => setRenaming(null)} />
+                </View>
+              ) : isOpen && canManage && !isRevoked ? (
+                <View style={styles.actions}>
                   <Btn
                     label="重命名"
-                    small
-                    disabled={acting === d.deviceId || !!d.revokedAt}
+                    icon="edit"
+                    kind="ghost"
+                    compact
+                    disabled={acting === dev.deviceId}
                     onPress={() => {
-                      setRenaming(d.deviceId);
-                      setRenameDraft(d.name);
+                      setRenaming(dev.deviceId);
+                      setRenameDraft(dev.name);
                     }}
                   />
                   <Btn
                     label="吊销"
-                    kind="danger"
-                    small
-                    disabled={acting === d.deviceId || !!d.revokedAt}
-                    onPress={() => void doRevoke(d)}
+                    icon="trash"
+                    kind="ghost"
+                    compact
+                    disabled={acting === dev.deviceId}
+                    onPress={() => void doRevoke(dev)}
                   />
-                </>
+                </View>
               ) : null}
-            </View>
-          )}
-        </Card>
-      ))}
+            </Pressable>
+          );
+        })}
+      </View>
 
-      {!canManage ? (
-        <Text style={devStyles.denied}>
-          本设备无 manageDevices 权限（§14.5 默认关），如需管理其他设备请在桌面端为本机授权。
-        </Text>
-      ) : null}
-      {error ? <Text style={devStyles.error}>{error}</Text> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
-const devStyles = StyleSheet.create({
+const styles = StyleSheet.create({
+  stack: {
+    gap: spacing.s32,
+  },
+  section: {
+    gap: spacing.s16,
+  },
+  row: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    padding: spacing.s20,
+    gap: spacing.s16,
+  },
+  rowRevoked: {
+    opacity: 0.56,
+  },
   head: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: spacing.sm,
+    justifyContent: 'space-between',
+    gap: spacing.s12,
   },
-  titleWrap: { flex: 1 },
-  name: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  revokedName: { color: colors.textFaint, textDecorationLine: 'line-through' },
-  sub: { color: colors.textFaint, fontSize: 11, marginTop: 2 },
-  seen: { color: colors.textDim, fontSize: 12, marginTop: spacing.sm, marginBottom: spacing.md },
-  btnRow: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'flex-end' },
-  renameRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  titleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s12,
+  },
+  textCol: {
+    flex: 1,
+    gap: spacing.s4,
+  },
+  name: {
+    fontFamily: fonts.sans,
+    fontSize: 16,
+    fontWeight: '500',
+    color: colors.text,
+  },
+  meta: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '400',
+    color: colors.textSecondary,
+  },
+  statusAccent: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.accent,
+  },
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.s12,
+  },
+  renameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.s8,
+  },
   renameInput: {
     flex: 1,
-    backgroundColor: colors.bgBase,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    borderRadius: 8,
+    height: 36,
+    backgroundColor: colors.canvas,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.s12,
+    fontFamily: fonts.sans,
+    fontSize: 14,
     color: colors.text,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    fontSize: 13,
   },
-  denied: { color: colors.textFaint, fontSize: 11, marginTop: spacing.md, lineHeight: 16 },
-  error: { color: colors.danger, fontSize: 12, marginTop: spacing.sm },
+  error: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.text,
+  },
 });

@@ -24,7 +24,8 @@ function getTag() {
     const gitTag = execFileSync('git', ['describe', '--tags', '--exact-match'], { encoding: 'utf8' }).trim();
     if (gitTag) return gitTag;
   } catch {}
-  return 'v0.1.0';
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  return `v${pkg.version}`;
 }
 
 async function requestJson(url, options = {}) {
@@ -105,6 +106,8 @@ async function main() {
   const tempDir = path.join(path.dirname(filesToUpload[0]), '.checksums_tmp');
   fs.mkdirSync(tempDir, { recursive: true });
 
+  let failedCount = 0;
+
   for (const file of filesToUpload) {
     const filename = path.basename(file);
     const sha = computeSha256(file);
@@ -114,7 +117,8 @@ async function main() {
     if (existingAssets.has(filename)) {
       console.log(`ℹ️ ${filename} 已存在于 Release 中，跳过重新上传。`);
     } else {
-      await uploadFile(releaseId, token, file, filename);
+      const ok = await uploadFile(releaseId, token, file, filename);
+      if (!ok) failedCount += 1;
     }
 
     // 生成并上传 .sha256 校验文件
@@ -125,13 +129,19 @@ async function main() {
     if (existingAssets.has(shaFilename)) {
       console.log(`ℹ️ ${shaFilename} 已存在于 Release 中，跳过。`);
     } else {
-      await uploadFile(releaseId, token, shaPath, shaFilename);
+      const ok = await uploadFile(releaseId, token, shaPath, shaFilename);
+      if (!ok) failedCount += 1;
     }
   }
 
   try {
     fs.rmSync(tempDir, { recursive: true, force: true });
   } catch {}
+
+  if (failedCount > 0) {
+    console.error(`\n❌ 有 ${failedCount} 个资产上传失败！`);
+    process.exit(1);
+  }
 
   console.log('\n🎉 所有目标资产及对应 .sha256 校验文件同步完成！');
 }

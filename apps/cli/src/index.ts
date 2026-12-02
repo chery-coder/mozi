@@ -4,9 +4,13 @@ import path from 'node:path';
 import readline from 'node:readline';
 import {
   InteractiveApprovalGateway,
+  SelfHealingRunner,
   SessionStore,
   autoApproveGateway,
   createEngine,
+  createEngineAsync,
+  executeSlashCommand,
+  loadWorkspaceWorkflows,
 } from '@mozi/core';
 import { nextRunAt } from '@mozi/core';
 import { OpenAICompatibleProvider, ProviderRegistry, ScriptedProvider } from '@mozi/providers';
@@ -18,6 +22,9 @@ import { listSnapshots, undoLast } from '@mozi/tools';
  * Ink 富交互 UI 为 M2+；本文件只做事件流消费与审批应答，不含业务逻辑。
  */
 import { Command } from 'commander';
+import { registerExtraCommands } from './commands-extra.js';
+import { registerDaemonCommands } from './daemon.js';
+import { registerEvalCommands } from './eval.js';
 import { registerRemoteCommands, serve } from './remote.js';
 import {
   registerTaskCommands,
@@ -191,13 +198,14 @@ async function runExec(
 async function runRepl(): Promise<void> {
   const { reg, live } = buildProvider();
   const approval = new InteractiveApprovalGateway();
-  const engine = createEngine({
+  const created = await createEngineAsync({
     sessionDir: SESSION_DIR,
     workspaceRoot: process.cwd(),
     providers: reg,
     approval,
     policyMode: 'auto',
   });
+  const engine = created.engine;
   const sid = `repl-${Date.now().toString(36)}`;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   if (!live) console.log(`${BANNER}\nMozi REPL（离线演示模式）。输入任务开始；输入 exit 退出。\n`);
@@ -267,6 +275,39 @@ async function runRepl(): Promise<void> {
       runUndo();
       continue;
     }
+    if (line.startsWith('/')) {
+      const slash = await executeSlashCommand(line, {
+        sessionId: sid,
+        workspaceRoot: process.cwd(),
+        getStatus: () => ({
+          sessionId: sid,
+          model: process.env.MOZI_MODEL ?? 'deepseek-chat',
+          policyMode: 'auto',
+          skillsCount: created.skills.getSkills().length,
+        }),
+        listSkills: () => created.skills.getSkills(),
+        listWorkflows: () =>
+          loadWorkspaceWorkflows(process.cwd()).map((w) => ({
+            id: w.id,
+            name: w.name,
+            stageCount: w.stages.length,
+          })),
+        runVerify: async (testCommand) => {
+          const healer = new SelfHealingRunner();
+          const res = await healer.run({
+            engine,
+            sessionId: sid,
+            workspaceRoot: process.cwd(),
+            testCommand,
+          });
+          return { passed: res.passed, attempts: res.attempts, summary: res.lastTestResult.rawSummary };
+        },
+      });
+      if (slash.handled) {
+        if (slash.replyText) console.log(slash.replyText);
+        continue;
+      }
+    }
 
     const events = engine.run({ sessionId: sid, text: line });
     for await (const ev of events) {
@@ -280,6 +321,7 @@ async function runRepl(): Promise<void> {
     }
   }
   rl.close();
+  await created.dispose();
 }
 
 const program = new Command();
@@ -328,6 +370,15 @@ program
 
 // ── M4.5：定时任务子命令族（M13 §13.9）──
 registerTaskCommands(program);
+
+// ── Phase 2：常驻后台守护进程（Daemon）──
+registerDaemonCommands(program);
+
+// ── Phase 4：Benchmark 评测与回归门禁 ──
+registerEvalCommands(program);
+
+// ── Phase 5：skill / workflow / mcp / autopilot 命令族 ──
+registerExtraCommands(program);
 
 // ── M4.75：远程访问（serve + device 管理，M14 §14.11）──
 program
